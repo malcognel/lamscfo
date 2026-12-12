@@ -12,6 +12,7 @@ var API_VERSION = 1;
 var TZ = 'Asia/Ho_Chi_Minh';
 var DEFAULT_MODEL_QUICKADD = 'claude-haiku-5-5';
 var DEFAULT_MODEL_CFO = 'claude-sonnet-5-5';
+var DEFAULT_ANTHROPIC_VERSION = '2026-10-21';
 var DEFAULT_CALLS_QUICKADD = 200;
 var DEFAULT_CALLS_CFO = 60;
 var LIM = {
@@ -581,14 +582,18 @@ function countAi_(kind, def) {                                         // tăng 
   });
 }
 function callAnthropic_(model, maxTokens, system, userContent) {
-  var key = PropertiesService.getScriptProperties().getProperty('CLAUDE_API_KEY');
+  var props = PropertiesService.getScriptProperties();
+  var key = (props.getProperty('CLAUDE_API_KEY') || '').replace(/\s+/g, '');   // bỏ khoảng trắng/xuống dòng lỡ dán kèm
   if (!key) throw new ApiError('SERVER_ERROR', 'Máy chủ chưa đặt CLAUDE_API_KEY.', false);
+  // Khóa cũ (sk-ant-api...) dùng x-api-key; khóa cá nhân/service account mới (sk-ant-usr..., sk-ant-svc...) dùng Authorization: Bearer.
+  var headers = /^sk-ant-api/.test(key) ? { 'x-api-key': key } : { 'Authorization': 'Bearer ' + key };
+  headers['anthropic-version'] = props.getProperty('ANTHROPIC_VERSION') || DEFAULT_ANTHROPIC_VERSION;
   var payload = JSON.stringify({ model: model, max_tokens: maxTokens, system: system, messages: [{ role: 'user', content: userContent }] });
   var code = 0, body = null;
   for (var attempt = 0; attempt < 2; attempt++) {
     var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: payload,
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+      headers: headers
     });
     code = resp.getResponseCode();
     if (code === 200) { try { body = JSON.parse(resp.getContentText()); } catch (x) { body = null; } break; }
@@ -596,8 +601,8 @@ function callAnthropic_(model, maxTokens, system, userContent) {
     break;
   }
   if (!body || !Array.isArray(body.content)) {
-    var hint = (code === 400 || code === 404) ? ' Kiểm tra lại mã model trong Script Properties.' : '';
-    throw new ApiError('AI_UPSTREAM_ERROR', 'AI đang lỗi hoặc quá tải (mã ' + code + ').' + hint, code !== 400 && code !== 401 && code !== 404);
+    var hint = (code === 400 || code === 404) ? ' Kiểm tra lại mã model trong Script Properties.' : (code === 401 || code === 403 ? ' Kiểm tra lại CLAUDE_API_KEY (sai, hết hạn hoặc thiếu quyền).' : '');
+    throw new ApiError('AI_UPSTREAM_ERROR', 'AI đang lỗi hoặc quá tải (mã ' + code + ').' + hint, code !== 400 && code !== 401 && code !== 403 && code !== 404);
   }
   var text = body.content.filter(function (c) { return c && c.type === 'text'; }).map(function (c) { return c.text; }).join('');
   if (!text) throw new ApiError('AI_UPSTREAM_ERROR', 'AI trả về nội dung rỗng.', true);
