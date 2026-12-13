@@ -189,7 +189,10 @@ export type CategoryRule =
   | { kind: 'ADVANCE' }
   | { kind: 'ADVANCE_SETTLE'; settlesCategory: string }
   | { kind: 'REFUND' }
+  | { kind: 'ADJUST' } // chỉ chỉnh số dư ví: giao dịch ADJUSTMENT, không tính thu/chi, không vào hũ
   | { kind: 'SKIP' };
+
+export const ADJUST_CATEGORY = 'Điều chỉnh số dư';
 
 export type RowDecision =
   | { action: 'SKIP' }
@@ -198,7 +201,8 @@ export type RowDecision =
   | { action: 'INCOME_REFUND'; jarId?: JarId; fundId?: 'fund_travel'; tripId?: string }
   | { action: 'BIZ_PAIR'; bizWalletId: string }
   | { action: 'TRANSFER'; counterWalletId: string }
-  | { action: 'SETTLE_ADVANCE'; settlesId: string };
+  | { action: 'SETTLE_ADVANCE'; settlesId: string }
+  | { action: 'ADJUST' };
 
 export interface OpenAdvance { id: string; date: string; category: string; remaining: number }
 
@@ -215,6 +219,7 @@ export interface ImportOptions {
   openAdvances?: OpenAdvance[]; // khoản phải thu đang mở (từ getReceivables)
   includeNotes?: boolean; // mặc định false
   columnOverrides?: ColumnMap;
+  excludedAsAdjust?: boolean; // dòng "Không tính vào báo cáo" vẫn đổi số dư ví (như Money Lover): nhập thành ADJUSTMENT, không tính thu/chi
 }
 
 export type Blocker =
@@ -301,7 +306,8 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
   if (missing.length) blockers.push({ code: 'MISSING_COLUMNS', columns: missing });
   if (total > MAX_IMPORT_ROWS) blockers.push({ code: 'TOO_MANY_ROWS', rows: total });
   if (!opt.signConvention) blockers.push({ code: 'NEEDS_SIGN_CONVENTION' });
-  const active = raw.filter((r) => !r.excluded && (r.date || r.category || r.amount || r.wallet));
+  const keepExcluded = opt.excludedAsAdjust === true;
+  const active = raw.filter((r) => (keepExcluded || !r.excluded) && (r.date || r.category || r.amount || r.wallet));
   let order = opt.dateOrder;
   if (!order && !missing.includes('date')) {
     const det = detectDateOrder(active.map((r) => r.date));
@@ -311,14 +317,14 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
   const unmappedW = [...new Set(active.map((r) => r.wallet).filter((w) => !(w in opt.walletMap)))];
   if (unmappedW.length) blockers.push({ code: 'UNMAPPED_WALLETS', names: unmappedW });
   const unmappedC = new Map<string, number>();
-  for (const r of active) if (r.category !== '' && !(r.category in opt.categoryRules)) unmappedC.set(r.category, (unmappedC.get(r.category) ?? 0) + 1);
+  for (const r of active) if (!(keepExcluded && r.excluded) && r.category !== '' && !(r.category in opt.categoryRules)) unmappedC.set(r.category, (unmappedC.get(r.category) ?? 0) + 1);
   if (unmappedC.size) blockers.push({ code: 'UNMAPPED_CATEGORIES', names: [...unmappedC].map(([name, count]) => ({ name, count })) });
   if (blockers.length) return { status: 'BLOCKED', blockers };
 
   const dateOrder: DateOrder = order ?? 'dmy';
   const batchId = opt.importBatchId ?? `batch_${hash53(text)}`;
   const errors: RowError[] = [];
-  const stats: ImportStats = { rows: total, imported: 0, quarantined: 0, errors: 0, excluded: raw.length - raw.filter((r) => !r.excluded).length, skipped: 0, alreadyImported: 0, incomeTotal: 0, expenseTotal: 0, truncatedNotes: 0 };
+  const stats: ImportStats = { rows: total, imported: 0, quarantined: 0, errors: 0, excluded: keepExcluded ? 0 : raw.length - raw.filter((r) => !r.excluded).length, skipped: 0, alreadyImported: 0, incomeTotal: 0, expenseTotal: 0, truncatedNotes: 0 };
   const existingIds = new Set(opt.state.transactions.map((t) => t.id));
   const walletsById = new Map(opt.state.wallets.map((w) => [w.id, w]));
   const parsed: Row[] = [];
@@ -335,13 +341,13 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
     occurrence.set(keyParts, n + 1);
     const id = `imp_${hash53(`${keyParts}\u0001${n}`)}`;
 
-    if (r.category === '') { err('CATEGORY_EMPTY'); continue; }
+    if (r.category === '' && !(keepExcluded && r.excluded)) { err('CATEGORY_EMPTY'); continue; }
     if (!d) { err('DATE_INVALID'); continue; }
     if (d > opt.today) { err('DATE_FUTURE'); continue; }
     if (d < '2000-01-01') { err('DATE_TOO_OLD'); continue; }
     if (!m.ok) { err(m.reason === 'ZERO' ? 'AMOUNT_ZERO' : 'AMOUNT_INVALID', m.reason); continue; }
     if (r.currency && !/^(vnd|vnđ|₫|đ)$/i.test(r.currency)) { err('CURRENCY_NOT_VND'); continue; }
-    const rule = opt.categoryRules[r.category] as CategoryRule;
+    const rule: CategoryRule = keepExcluded && r.excluded ? { kind: 'ADJUST' } : (opt.categoryRules[r.category] as CategoryRule);
     if (rule.kind === 'SKIP') { stats.skipped++; continue; }
     let signed = m.value;
     if (opt.signConvention === 'ALWAYS_POSITIVE') {
@@ -364,6 +370,7 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
     note: row.note, source: 'IMPORT', importBatchId: batchId, syncStatus: 'PENDING',
     createdAt: opt.nowIso, updatedAt: opt.nowIso, isDeleted: false, ...p,
   });
+  const mkAdjust = (row: Row): Transaction => mk(row, { type: row.signed < 0 ? 'EXPENSE' : 'INCOME', category: ADJUST_CATEGORY, source: 'ADJUSTMENT' });
   const quarantineRow = (row: Row, reason: string, suggestedActions: QuarantineItem['suggestedActions']) =>
     quarantine.push({ rowId: row.id, line: row.line, date: row.date, category: row.category, walletId: row.walletId, signedAmount: row.signed, reason, suggestedActions });
 
@@ -401,6 +408,7 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
             : mk(row, { type: 'TRANSFER', walletId: dec.counterWalletId, toWalletId: row.walletId }));
           break;
         case 'SETTLE_ADVANCE': out.push(mk(row, { type: 'ADVANCE', settlesId: dec.settlesId })); break;
+        case 'ADJUST': out.push(mkAdjust(row)); break;
       }
       continue;
     }
@@ -431,6 +439,7 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
       }
       case 'ADVANCE_SETTLE': settleRows.push(row); break;
       case 'REFUND': quarantineRow(row, 'REFUND_NEEDS_DECISION', ['SETTLE_ADVANCE', 'INCOME_REFUND', 'SKIP']); break;
+      case 'ADJUST': out.push(mkAdjust(row)); break;
       case 'SKIP': break;
     }
   }
@@ -445,9 +454,9 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
   for (const o of pendingOut) {
     const cand = (insByKey.get(`${o.date}|${o.abs}`) ?? []).find((i) => !used.has(i.id) && i.walletId !== o.walletId);
     if (cand) { used.add(cand.id); out.push(mk(o, { type: 'TRANSFER', toWalletId: cand.walletId })); }
-    else quarantineRow(o, 'UNPAIRED_TRANSFER', ['TRANSFER', 'SKIP']);
+    else quarantineRow(o, 'UNPAIRED_TRANSFER', ['TRANSFER', 'ADJUST', 'SKIP']);
   }
-  for (const i of pendingIn) if (!used.has(i.id)) quarantineRow(i, 'UNPAIRED_TRANSFER', ['TRANSFER', 'SKIP']);
+  for (const i of pendingIn) if (!used.has(i.id)) quarantineRow(i, 'UNPAIRED_TRANSFER', ['TRANSFER', 'ADJUST', 'SKIP']);
 
   // 7.4 tất toán ADVANCE theo FIFO trong cùng nhóm danh mục (ưu tiên khớp đúng số tiền)
   const advances: OpenAdvance[] = [...(opt.openAdvances ?? []), ...createdAdvances].map((a) => ({ ...a }));
@@ -458,7 +467,7 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
     const exact = cands.find((a) => a.remaining === s.abs);
     const order = exact ? [exact] : cands;
     if (order.reduce((sum, a) => sum + a.remaining, 0) < s.abs) {
-      quarantineRow(s, cands.length ? 'SETTLE_EXCEEDS_ADVANCE' : 'SETTLE_WITHOUT_ADVANCE', ['SETTLE_ADVANCE', 'INCOME', 'SKIP']);
+      quarantineRow(s, cands.length ? 'SETTLE_EXCEEDS_ADVANCE' : 'SETTLE_WITHOUT_ADVANCE', ['SETTLE_ADVANCE', 'INCOME', 'ADJUST', 'SKIP']);
       continue;
     }
     let left = s.abs;
@@ -488,7 +497,7 @@ export function buildImportPlan(text: string, opt: ImportOptions): ImportResult 
   const wallet = (id: string): Wallet | undefined => walletsById.get(id);
   for (const t of accepted) {
     const w = wallet(t.walletId);
-    if (!w?.includeInNetWorth) continue;
+    if (!w?.includeInNetWorth || t.source === 'ADJUSTMENT') continue;
     if (t.type === 'INCOME') stats.incomeTotal += t.amount;
     else if (t.type === 'EXPENSE') stats.expenseTotal += t.amount;
   }

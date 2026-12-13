@@ -189,6 +189,18 @@ describe('nhập: phân loại & hũ (G.4)', () => {
     expect(p.transactions).toHaveLength(1);
     expect(p.stats.excluded).toBe(1);
   });
+  it('excludedAsAdjust: dòng ✅ đổi số dư ví nhưng là ADJUSTMENT, không vào tổng thu/chi', () => {
+    const p = ready(csv([['05/11/2026', 'Cho vay', '-164000', '1111', '', '✅'], ['06/11/2026', 'Lương', '2000000']]), opts({ excludedAsAdjust: true }));
+    expect(p.transactions).toHaveLength(2);
+    expect(p.transactions.find((t) => t.source === 'ADJUSTMENT')).toMatchObject({ type: 'EXPENSE', amount: 164_000, category: 'Điều chỉnh số dư' });
+    expect(p.stats.expenseTotal).toBe(0);
+    expect(p.stats.incomeTotal).toBe(2_000_000);
+  });
+  it('quy tắc ADJUST: theo dấu, ADJUSTMENT, không hũ, không tính thu/chi', () => {
+    const p = ready(csv([['05/11/2026', 'Quỹ lạ', '-500000'], ['06/11/2026', 'Quỹ lạ', '700000']]), opts({ categoryRules: { ...rules, 'Quỹ lạ': { kind: 'ADJUST' } } }));
+    expect(p.transactions.map((t) => [t.type, t.source, t.amount])).toEqual([['EXPENSE', 'ADJUSTMENT', 500_000], ['INCOME', 'ADJUSTMENT', 700_000]]);
+    expect(p.stats.incomeTotal + p.stats.expenseTotal).toBe(0);
+  });
   it('danh mục SKIP bị bỏ qua và đếm', () => {
     const p = ready(csv([['05/11/2026', 'Hoàn ứng', '-1000']]));
     expect(p.transactions).toHaveLength(0);
