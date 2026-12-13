@@ -1,6 +1,6 @@
 // Thiết lập: ví + số dư mở đầu, quỹ, hạn mức hũ, cấu hình. Số tiền thật do chủ sở hữu tự nhập tại đây (không có trong mã nguồn).
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import type { Fund, Wallet, WalletType } from '../types/finance';
 import { WALLET_TYPE_LABEL, newId, FUND_NAMES } from '../app/model';
 import { saveConfig, saveFund, saveJarConfig, saveWallet } from '../app/mutations';
@@ -37,7 +37,7 @@ function WalletsCard() {
   const [editId, setEditId] = useState<string | null>(null);
   const [name, setName] = useState(''); const [type, setType] = useState<WalletType>('BANK'); const [open, setOpen] = useState('');
   const [err, setErr] = useState('');
-  const wallets = core.data.wallets.filter((w) => !w.isDeleted);
+  const wallets = core.data.wallets.filter((w) => !w.isDeleted).sort((a, b) => a.sortOrder - b.sortOrder);
   const begin = (w?: Wallet) => { setEditId(w?.id ?? 'new'); setName(w?.name ?? ''); setType(w?.type ?? 'BANK'); setOpen(asText(w?.openingBalance)); setErr(''); };
   const save = () => {
     const bal = readMoney(open, { allowNegative: type === 'CREDIT_CARD' });
@@ -52,13 +52,27 @@ function WalletsCard() {
     if (!prev && w.type === 'BUSINESS' && !c.data.config.defaultBizWalletId) c = saveConfig(c, { defaultBizWalletId: w.id }, store.nowIso());
     store.commit(c); runner.requestSoon(); setEditId(null); toast('Đã lưu ví');
   };
+  const move = (i: number, dir: -1 | 1) => {
+    const a = wallets[i]; const b = wallets[i + dir];
+    if (!a || !b) return;
+    const now = store.nowIso(); let c = store.getState().core;
+    // Gán lại thứ tự 1..n theo danh sách mới để không có hai ví trùng sortOrder.
+    const order = wallets.map((w) => w.id); order[i] = b.id; order[i + dir] = a.id;
+    for (let k = 0; k < order.length; k++) {
+      const w = wallets.find((x) => x.id === order[k])!;
+      if (w.sortOrder === k + 1) continue;
+      const r = saveWallet(c, { ...w, sortOrder: k + 1 }, now);
+      if (r.ok) c = r.core;
+    }
+    store.commit(c); runner.requestSoon();
+  };
   const archive = (w: Wallet) => { const r = saveWallet(store.getState().core, { ...w, isArchived: !w.isArchived }, store.nowIso()); if (r.ok) { store.commit(r.core); runner.requestSoon(); } };
   return (
     <section className="card glass-1 flex flex-col gap-3">
       <div className="flex items-center justify-between"><h2 className="t-h3 m-0">Ví tiền</h2><button className="btn btn-glass btn-sm" onClick={() => begin()}><Plus size={16} /> Thêm ví</button></div>
       <p className="t-cap c-sec m-0">Số dư mở đầu là số dư thực của ví tại ngày mốc (mục Cấu hình). Không nhập số tài khoản hay số thẻ.</p>
-      <div className="hairline">{wallets.map((w) => (
-        <div key={w.id} className="flex items-center gap-3 py-3"><div className="flex-1 min-w-0"><div style={{ fontWeight: 600 }}>{w.name}{w.isArchived ? ' (đã ẩn)' : ''}</div><div className="t-cap c-muted">{WALLET_TYPE_LABEL[w.type]} · mở đầu <Money amount={w.openingBalance} /></div></div>
+      <div className="hairline">{wallets.map((w, i) => (
+        <div key={w.id} className="flex items-center gap-2 py-3"><div className="flex flex-col"><button className="btn btn-glass btn-icon" style={{ minHeight: 28, height: 28, width: 32 }} aria-label={`Đưa ${w.name} lên`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} strokeWidth={2} /></button><button className="btn btn-glass btn-icon" style={{ minHeight: 28, height: 28, width: 32 }} aria-label={`Đưa ${w.name} xuống`} disabled={i === wallets.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} strokeWidth={2} /></button></div><div className="flex-1 min-w-0"><div style={{ fontWeight: 600 }}>{w.name}{w.isArchived ? ' (đã ẩn)' : ''}</div><div className="t-cap c-muted">{WALLET_TYPE_LABEL[w.type]} · mở đầu <Money amount={w.openingBalance} /></div></div>
           <button className="btn btn-glass btn-sm" onClick={() => begin(w)}>Sửa</button><button className="btn btn-glass btn-sm" onClick={() => archive(w)}>{w.isArchived ? 'Hiện' : 'Ẩn'}</button></div>))}</div>
       {editId && (
         <div className="flex flex-col gap-3 fade-in" style={{ borderTop: '1px solid var(--hairline)', paddingTop: 12 }}>
