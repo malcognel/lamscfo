@@ -21,7 +21,7 @@ const clean = (o: object): WireRecord => {
   return out as WireRecord;
 };
 
-function lookup(core: Core, entity: EntityName, id: string): WireRecord | undefined {
+export function lookupRecord(core: Core, entity: EntityName, id: string): WireRecord | undefined {
   const d = core.data;
   switch (entity) {
     case 'Transactions': { const r = d.transactions.find((x) => x.id === id); return r && clean(r); }
@@ -40,7 +40,7 @@ export function buildBatch(core: Core, max: number = PUSH_MAX): Batch {
   const push: Batch['push'] = {};
   const items: BatchItem[] = [];
   for (const entity of ENTITY_ORDER) {
-    const recs = (core.meta.pending[entity] ?? []).map((id) => lookup(core, entity, id)).filter((r): r is WireRecord => !!r);
+    const recs = (core.meta.pending[entity] ?? []).map((id) => lookupRecord(core, entity, id)).filter((r): r is WireRecord => !!r);
     recs.sort((a, b) => tsOf(a.updatedAt) - tsOf(b.updatedAt));
     for (const r of recs) {
       if (items.length >= max) break;
@@ -101,7 +101,7 @@ export function mergePulled(core: Core, entity: EntityName, rawRecord: Record<st
     } catch { return core; }
   }
 
-  const local = lookup(core, entity, id);
+  const local = lookupRecord(core, entity, id);
   if (local) {
     const localNewer = tsOf(local.updatedAt) > tsOf(rec.updatedAt);
     if (isPending(core, entity, id) && localNewer) return core;

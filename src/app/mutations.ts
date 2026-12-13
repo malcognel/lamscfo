@@ -137,3 +137,10 @@ export function retryFailed(core: Core): Core {
 }
 
 export const pendingCount = (meta: SyncMeta): number => Object.values(meta.pending).reduce((s, l) => s + (l?.length ?? 0), 0);
+
+/** Bản ghi bị sửa khi lô cũ đang bay: đưa lại vào hàng đợi để không mất chỉnh sửa. */
+export function requeue(core: Core, entity: EntityName, id: string): Core {
+  const meta = withPending(core.meta, entity, id);
+  if (entity !== 'Transactions') return { ...core, meta };
+  return { data: { ...core.data, transactions: core.data.transactions.map((t) => (t.id === id ? { ...t, syncStatus: 'PENDING' as const } : t)) }, meta };
+}
