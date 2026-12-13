@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Briefcase, LayoutGrid, MessagesSquare, PiggyBank, Plus, Settings as Cog, UserRound } from 'lucide-react';
+import { ArrowLeft, BookOpen, Briefcase, LayoutGrid, MessagesSquare, PiggyBank, Plus, Settings as Cog, Tags, UserRound } from 'lucide-react';
 import { pendingCount } from './app/mutations';
 import { runner, store, UiProvider, useApp, useTheme } from './ui/ctx';
 import { Empty, ToastHost } from './ui/kit';
@@ -12,9 +12,10 @@ import { Compare } from './ui/Compare';
 import { Setup } from './ui/Setup';
 import { Settings } from './ui/Settings';
 import { ImportScreen } from './ui/ImportScreen';
+import { Categories } from './ui/Categories';
 
 type Tab = 'overview' | 'ledger' | 'budget' | 'cfo' | 'account';
-type Sub = 'main' | 'setup' | 'import';
+type Sub = 'main' | 'setup' | 'import' | 'categories';
 const NAV: Array<[Tab, string, typeof BookOpen]> = [['overview', 'Tổng quan', LayoutGrid], ['ledger', 'Sổ', BookOpen], ['budget', 'Ngân sách', PiggyBank], ['cfo', 'CFO', MessagesSquare], ['account', 'Tài khoản', UserRound]];
 
 function useSyncTriggers(): void {
@@ -59,10 +60,12 @@ function Shell() {
             {sub === 'main' && <>
               <h1 className="t-h2 m-0 px-2">Tài khoản</h1>
               <button className="btn btn-glass" onClick={() => setSub('setup')}><Cog size={18} strokeWidth={1.75} />Thiết lập ví, quỹ, hạn mức</button>
+              <button className="btn btn-glass" onClick={() => setSub('categories')}><Tags size={18} strokeWidth={1.75} />Quản lý nhóm</button>
               <section className="card glass-1 flex items-center gap-3"><div className="ico"><Briefcase size={20} strokeWidth={1.75} /></div><div><div className="t-h3">Kinh doanh gọn</div><div className="t-small c-sec">COGS, điểm hòa vốn và Business Plan ra mắt ở các gói kế tiếp.</div></div></section>
               <Settings goImport={() => setSub('import')} />
             </>}
             {sub === 'setup' && <Setup />}
+            {sub === 'categories' && <Categories />}
             {sub === 'import' && <ImportScreen onBack={() => setSub('main')} />}
           </div>
         )}

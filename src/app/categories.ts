@@ -75,3 +75,11 @@ export function canRename(cfg: Pick<Config, 'categoryJarRules'>, name: string): 
   if (cfg.categoryJarRules[name]) return { ok: false, reason: 'Nhóm này có quy tắc tách hũ theo số tiền, không đổi tên được.' };
   return { ok: true };
 }
+
+/** Hũ hay dùng nhất của nhóm chi trong sổ hiện có (để gợi ý khi nhóm chưa có hũ mặc định). */
+export function inferJar(data: Pick<LedgerState, 'transactions'>, name: string): JarId | undefined {
+  const c: Record<JarId, number> = { jar_fixed: 0, jar_guilt: 0 };
+  for (const t of data.transactions) if (!t.isDeleted && t.type === 'EXPENSE' && t.source !== 'ADJUSTMENT' && t.category === name && t.jarId) c[t.jarId] += 1;
+  if (c.jar_fixed === 0 && c.jar_guilt === 0) return undefined;
+  return c.jar_fixed >= c.jar_guilt ? 'jar_fixed' : 'jar_guilt';
+}

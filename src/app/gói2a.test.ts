@@ -4,7 +4,7 @@ import { goldenState, tx } from '../test/fixtures';
 import { emptyMeta } from './model';
 import type { Core } from './mutations';
 import { adjustWalletBalance, renameCategory, restoreMany, saveCategory, setCategoryJar, softDeleteMany } from './mutations';
-import { listCategories, pickerCategories } from './categories';
+import { inferJar, listCategories, pickerCategories } from './categories';
 import { evalAmountExpr, frequentAmounts } from '../utils/amountExpr';
 import { emptyFilter, isFilterActive, matchesFilter, totalsOf } from '../utils/txFilter';
 import { buildCsv } from '../utils/exportCsv';
@@ -165,5 +165,20 @@ describe('điều chỉnh số dư', () => {
     const c = core();
     expect(adjustWalletBalance(c, 'CASH', getWalletBalance(c.data, 'CASH'), '2026-04-20', NOW, nid).delta).toBe(0);
     expect(adjustWalletBalance(c, 'NOPE', 5, '2026-04-20', NOW, nid).core).toBe(c);
+  });
+});
+
+describe('gợi ý hũ theo lịch sử nhóm', () => {
+  it('lấy hũ hay dùng nhất, bỏ qua dòng đã xóa và dòng không có hũ', () => {
+    const base = { type: 'EXPENSE' as const, amount: 50_000, walletId: 'BANK', category: 'Nhóm thử' };
+    const d = { transactions: [
+      tx({ ...base, id: 'a1', date: '2026-04-01', jarId: 'jar_guilt' }),
+      tx({ ...base, id: 'a2', date: '2026-04-02', jarId: 'jar_guilt' }),
+      tx({ ...base, id: 'a3', date: '2026-04-03', jarId: 'jar_fixed' }),
+      tx({ ...base, id: 'a4', date: '2026-04-04', jarId: 'jar_fixed', isDeleted: true }),
+      tx({ ...base, id: 'a5', date: '2026-04-05', jarId: 'jar_fixed', isDeleted: true }),
+    ] };
+    expect(inferJar(d, 'Nhóm thử')).toBe('jar_guilt');
+    expect(inferJar(d, 'Nhóm chưa có')).toBeUndefined();
   });
 });
