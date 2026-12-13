@@ -1,11 +1,12 @@
 // FAB: nhập tay ≤ 4 chạm + AI Quick-Add (thẻ xem trước, bấm Xác nhận mới ghi). Gatekeeper chỉ cảnh báo, không từ chối ghi sổ.
 import { useEffect, useMemo, useState } from 'react';
-import { Delete, Search, Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
+import { Delete, Mic, MicOff, Search, Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
 import type { JarId, Transaction, TxType } from '../types/finance';
 import { FUND_NAMES, newId } from '../app/model';
 import { inferJar, pickerCategories } from '../app/categories';
 import { evalAmountExpr, frequentAmounts } from '../utils/amountExpr';
 import { restoreTransaction, saveTransaction, softDeleteTransaction } from '../app/mutations';
+import { appendSpoken, useSpeech } from './speech';
 import { commitDrafts, patchDraft, processQuickAdd, requestQuickAdd } from '../app/quickAdd';
 import type { Answer, Draft, QuickAddResult } from '../app/quickAdd';
 import { evaluateGatekeeper, resolveJarForCategory } from '../utils/accountingEngine';
@@ -201,6 +202,7 @@ function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text:
   const [raw, setRaw] = useState<Parameters<typeof processQuickAdd>[0] | null>(null);
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
   const [patches, setPatches] = useState<Record<number, Partial<Transaction>>>({});
+  const speech = useSpeech((t) => setText((prev) => appendSpoken(prev, t)));
   const today = store.today();
   const online = typeof navigator === 'undefined' || navigator.onLine;
   const ready = isConfigured(settings) && online;
@@ -232,7 +234,13 @@ function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text:
       <div className="field">
         <label htmlFor="qa">Gõ tự nhiên, tối đa 5 giao dịch</label>
         <textarea id="qa" className="input" maxLength={300} placeholder="sáng cafe 55k, mua dụng cụ 800k, trích 5tr sang quỹ du lịch" value={text} onChange={(e) => setText(e.target.value)} />
-        <div className="t-cap c-muted text-right">{text.length}/300</div>
+        <div className="flex items-center gap-2">
+          {speech.supported && <button className="btn btn-glass btn-sm" type="button" aria-pressed={speech.listening} onClick={speech.listening ? speech.stop : speech.start}>{speech.listening ? <MicOff size={16} strokeWidth={1.75} /> : <Mic size={16} strokeWidth={1.75} />}{speech.listening ? 'Dừng nghe' : 'Nói'}</button>}
+          <div className="t-cap c-muted flex-1 truncate" role="status" aria-live="polite">{speech.listening ? (speech.interim || 'Đang nghe, hãy nói…') : ''}</div>
+          <div className="t-cap c-muted">{text.length}/300</div>
+        </div>
+        {speech.error && <div className="err-text" role="alert">{speech.error}</div>}
+        {speech.supported && <div className="t-cap c-muted">Trình duyệt gửi âm thanh cho nhà cung cấp (Google hoặc Apple) để đổi thành chữ. App chỉ nhận chữ, không lưu âm thanh.</div>}
       </div>
       {!ready && (
         <div className="card-sm glass-1 flex items-center gap-3"><WifiOff size={18} strokeWidth={1.75} /><div className="t-small flex-1">{!isConfigured(settings) ? 'Chưa nhập Web App URL và APP_SECRET ở Cài đặt.' : 'Đang offline: Quick-Add tắt.'}</div></div>
