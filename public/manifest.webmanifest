@@ -1,0 +1,16 @@
+{
+  "name": "LÂM'S CFO",
+  "short_name": "LÂM'S CFO",
+  "description": "Sổ thu chi cá nhân và CFO 1-1",
+  "lang": "vi",
+  "start_url": "/lamscfo/",
+  "scope": "/lamscfo/",
+  "display": "standalone",
+  "background_color": "#EFEAE4",
+  "theme_color": "#EFEAE4",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

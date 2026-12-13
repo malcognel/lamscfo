@@ -1,0 +1,70 @@
+/* Dusk Glass tokens v1.0. Light = default. Dark by [data-theme="dark"] or system when no data-theme. */
+:root, [data-theme="light"] {
+  --bg-base:#EFEAE4; --bg-blob1:#A9BBA3; --bg-blob2:#D2A898; --bg-blob3:#9FB4C2;
+  --text-primary:#1F1B18; --text-secondary:#4F4640; --text-muted:#665D55;
+  --border:rgba(255,255,255,.65); --hairline:rgba(31,27,24,.10);
+  --hi-top:rgba(255,255,255,.85); --hi-bottom:rgba(255,255,255,.25);
+  --accent:#B5573F; --accent-2:#E08A6F; --accent-contrast:#FFFFFF; --accent-text:#9A4A33;
+  --success:#2F6B4A; --success-bar:#3F7D5C; --success-chip:#DCE8DF;
+  --warning:#8A5A10; --warning-bar:#A86A10; --warning-chip:#F3E6CC;
+  --error:#A33A30;   --error-bar:#BE4A42;   --error-chip:#F4DAD6;
+  --btn-bg:#1F1B18; --btn-fg:#FFFFFF;
+  --glass-1:rgba(255,255,255,.70); --glass-2:rgba(255,255,255,.62); --glass-3:rgba(255,255,255,.80); --glass-solid:#FAF8F5;
+  --shadow-sm:0 2px 8px -2px rgba(60,40,30,.18); --shadow-md:0 10px 30px -12px rgba(60,40,30,.28);
+  --glow-accent:0 0 24px 4px rgba(181,87,63,.45);
+  --track:rgba(31,27,24,.14); --seg-active:#FFFFFF; --scrim:rgba(0,0,0,.30);
+}
+[data-theme="dark"] {
+  --bg-base:#1C1719; --bg-blob1:#3F4F47; --bg-blob2:#6E5148; --bg-blob3:#5A4650;
+  --text-primary:#F6F0EB; --text-secondary:#CFC4BC; --text-muted:#B3A89F;
+  --border:rgba(255,255,255,.14); --hairline:rgba(255,255,255,.10);
+  --hi-top:rgba(255,255,255,.18); --hi-bottom:rgba(255,255,255,.04);
+  --accent:#E8A48C; --accent-2:#C0705A; --accent-contrast:#1A1517; --accent-text:#E8A48C;
+  --success:#8FD0A8; --success-bar:#7FC49A; --success-chip:rgba(143,208,168,.16);
+  --warning:#E8B866; --warning-bar:#E0AE5A; --warning-chip:rgba(232,184,102,.16);
+  --error:#F0948A;   --error-bar:#EE8A80;   --error-chip:rgba(240,148,138,.16);
+  --btn-bg:#FFFFFF; --btn-fg:#1A1517;
+  --glass-1:rgba(26,21,23,.64); --glass-2:rgba(26,21,23,.58); --glass-3:rgba(26,21,23,.78); --glass-solid:#2A2326;
+  --shadow-sm:0 2px 8px -2px rgba(0,0,0,.4); --shadow-md:0 10px 30px -12px rgba(0,0,0,.5);
+  --glow-accent:0 0 24px 4px rgba(232,164,140,.40);
+  --track:rgba(255,255,255,.16); --seg-active:rgba(255,255,255,.18); --scrim:rgba(0,0,0,.45);
+}
+/* Mặc định SÁNG (Lâm chọn 12/12/2026). data-theme="auto" = theo hệ thống, "dark" = tối */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --bg-base:#1C1719; --bg-blob1:#3F4F47; --bg-blob2:#6E5148; --bg-blob3:#5A4650;
+    --text-primary:#F6F0EB; --text-secondary:#CFC4BC; --text-muted:#B3A89F;
+    --border:rgba(255,255,255,.14); --hairline:rgba(255,255,255,.10);
+    --hi-top:rgba(255,255,255,.18); --hi-bottom:rgba(255,255,255,.04);
+    --accent:#E8A48C; --accent-2:#C0705A; --accent-contrast:#1A1517; --accent-text:#E8A48C;
+    --success:#8FD0A8; --success-bar:#7FC49A; --success-chip:rgba(143,208,168,.16);
+    --warning:#E8B866; --warning-bar:#E0AE5A; --warning-chip:rgba(232,184,102,.16);
+    --error:#F0948A;   --error-bar:#EE8A80;   --error-chip:rgba(240,148,138,.16);
+    --btn-bg:#FFFFFF; --btn-fg:#1A1517;
+    --glass-1:rgba(26,21,23,.64); --glass-2:rgba(26,21,23,.58); --glass-3:rgba(26,21,23,.78); --glass-solid:#2A2326;
+    --shadow-sm:0 2px 8px -2px rgba(0,0,0,.4); --shadow-md:0 10px 30px -12px rgba(0,0,0,.5);
+    --glow-accent:0 0 24px 4px rgba(232,164,140,.40);
+    --track:rgba(255,255,255,.16); --seg-active:rgba(255,255,255,.18); --scrim:rgba(0,0,0,.45);
+  color-scheme:dark; }
+}
+:root {
+  --r-sm:12px; --r-md:20px; --r-lg:28px; --r-xl:36px; --r-full:999px;
+  --blur-1:16px; --blur-2:24px; --blur-3:32px;
+  --ease-out:cubic-bezier(.2,.8,.2,1); --ease-spring:cubic-bezier(.34,1.4,.64,1);
+  --d-fast:120ms; --d-base:200ms; --d-slow:320ms; --d-draw:600ms;
+  --font:'Manrope','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+/* Ambient background: CSS only, no images */
+.ambient{ background:
+  radial-gradient(60% 40% at 0% 0%, var(--bg-blob1) 0%, transparent 70%),
+  radial-gradient(55% 40% at 100% 45%, var(--bg-blob2) 0%, transparent 70%),
+  radial-gradient(70% 45% at 30% 100%, var(--bg-blob3) 0%, transparent 70%), var(--bg-base); }
+/* Glass levels */
+.glass-1,.glass-2,.glass-3{ border:1px solid var(--border); box-shadow: inset 0 1px 0 var(--hi-top), inset 0 -1px 0 var(--hi-bottom), var(--shadow-md); }
+.glass-1{ background:var(--glass-1); -webkit-backdrop-filter:blur(var(--blur-1)) saturate(160%); backdrop-filter:blur(var(--blur-1)) saturate(160%); }
+.glass-2{ background:var(--glass-2); -webkit-backdrop-filter:blur(var(--blur-2)) saturate(160%); backdrop-filter:blur(var(--blur-2)) saturate(160%); }
+.glass-3{ background:var(--glass-3); -webkit-backdrop-filter:blur(var(--blur-3)) saturate(160%); backdrop-filter:blur(var(--blur-3)) saturate(160%); }
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .glass-1,.glass-2,.glass-3{ background:var(--glass-solid); } }
+@media (prefers-reduced-transparency: reduce) { .glass-1,.glass-2,.glass-3{ background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; } }
+@media (prefers-reduced-motion: reduce) { *{ animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+.money{ font-variant-numeric:tabular-nums; white-space:nowrap; }

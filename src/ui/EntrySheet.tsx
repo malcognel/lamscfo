@@ -1,0 +1,258 @@
+// FAB: nhập tay ≤ 4 chạm + AI Quick-Add (thẻ xem trước, bấm Xác nhận mới ghi). Gatekeeper chỉ cảnh báo, không từ chối ghi sổ.
+import { useEffect, useMemo, useState } from 'react';
+import { Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
+import type { JarId, Transaction, TxType } from '../types/finance';
+import { EXPENSE_CATEGORIES, FUND_NAMES, INCOME_CATEGORIES, newId } from '../app/model';
+import { restoreTransaction, saveTransaction, softDeleteTransaction } from '../app/mutations';
+import { commitDrafts, patchDraft, processQuickAdd, requestQuickAdd } from '../app/quickAdd';
+import type { Answer, Draft, QuickAddResult } from '../app/quickAdd';
+import { evaluateGatekeeper, resolveJarForCategory } from '../utils/accountingEngine';
+import type { GatekeeperResult } from '../utils/accountingEngine';
+import { parseVndAmount, formatVnd } from '../utils/moneyParser';
+import { isConfigured } from '../app/api';
+import { runner, store, useApp, useUi } from './ctx';
+import { Money, Seg, Sheet } from './kit';
+import { CatIcon } from './icons';
+
+const JAR_NAME: Record<JarId, string> = { jar_fixed: 'Cố định', jar_guilt: 'Hưởng thụ' };
+const TYPES: Array<[TxType, string]> = [['EXPENSE', 'Chi'], ['INCOME', 'Thu'], ['TRANSFER', 'Chuyển'], ['ADVANCE', 'Ứng']];
+
+export function GatekeeperNote({ gk, amount }: { gk: GatekeeperResult; amount: number }) {
+  return (
+    <div className="card-sm glass-1 flex flex-col gap-2" role="alert" style={{ borderColor: 'var(--error-bar)' }}>
+      <div className="flex items-center gap-2 c-danger" style={{ fontWeight: 600 }}><TriangleAlert size={18} strokeWidth={1.75} /> Chi ngoài kế hoạch</div>
+      {gk.triggers.includes('THRESHOLD') && <div className="t-small">Khoản <Money amount={amount} /> từ ngưỡng cảnh báo.</div>}
+      {gk.triggers.includes('OVER_LIMIT') && <div className="t-small">Vượt hạn mức hũ <Money amount={gk.overage} /> (còn lại trước khi chi: <Money amount={gk.jarRemainingBefore ?? 0} />).</div>}
+      <div className="t-small">Lùi ngày đạt vốn kinh doanh: <b>{gk.delayBizDays === 'KHÔNG_TÍNH_ĐƯỢC' ? 'chưa tính được (chưa đặt mức góp)' : `${gk.delayBizDays} ngày`}</b>.</div>
+      {gk.travelGap !== null && <div className="t-small">Hụt quỹ du lịch cho chuyến sắp tới: <b><Money amount={gk.travelGap} /></b>.</div>}
+      <div className="t-cap c-sec">Hãy tự hỏi: khoản này trích từ hũ nào, và có làm lùi kế hoạch không? Quyết định cuối là của bạn.</div>
+    </div>
+  );
+}
+
+export function EntrySheet({ editing, onClose }: { editing?: Transaction; onClose: () => void }) {
+  const { core, settings } = useApp();
+  const { toast } = useUi();
+  const [mode, setMode] = useState<'MANUAL' | 'AI'>('MANUAL');
+  const [carry, setCarry] = useState('');
+  return (
+    <Sheet title={editing ? 'Sửa giao dịch' : 'Ghi giao dịch'} onClose={onClose}>
+      {!editing && <div className="mb-3"><Seg label="Cách nhập" value={mode} onChange={setMode} options={[['MANUAL', 'Nhập tay'], ['AI', 'AI Quick-Add']]} /></div>}
+      {mode === 'MANUAL' || editing
+        ? <Manual key={carry} editing={editing} initialNote={carry} onClose={onClose} />
+        : <QuickAdd onClose={onClose} onManual={(t) => { setCarry(t); setMode('MANUAL'); }} />}
+      {core.data.wallets.length === 0 && <p className="err-text">Chưa có ví nào. Thêm ví ở Thiết lập trước khi ghi.</p>}
+      <span className="sr" aria-live="polite">{settings.theme}{toast.length}</span>
+    </Sheet>
+  );
+}
+
+function Manual({ editing, initialNote, onClose }: { editing?: Transaction; initialNote: string; onClose: () => void }) {
+  const { core, settings } = useApp();
+  const { toast } = useUi();
+  const d = core.data;
+  const today = store.today();
+  const wallets = d.wallets.filter((w) => !w.isDeleted && !w.isArchived);
+  const defaultWallet = wallets.find((w) => w.id === d.config.defaultWalletId) ?? wallets.find((w) => w.includeInNetWorth) ?? wallets[0];
+
+  const [type, setType] = useState<TxType>(editing?.type ?? 'EXPENSE');
+  const [amountText, setAmountText] = useState(editing ? String(editing.amount) : '');
+  const [category, setCategory] = useState(editing?.category ?? '');
+  const [walletId, setWalletId] = useState(editing?.walletId ?? defaultWallet?.id ?? '');
+  const [toWalletId, setToWalletId] = useState(editing?.toWalletId ?? '');
+  const [jarOverride, setJarOverride] = useState<JarId | undefined>(editing?.jarId);
+  const [travel, setTravel] = useState(editing?.fundId === 'fund_travel');
+  const [date, setDate] = useState(editing?.date ?? today);
+  const [note, setNote] = useState(editing?.note ?? initialNote);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [gk, setGk] = useState<GatekeeperResult | null>(null);
+
+  const parsed = amountText.trim() === '' ? null : parseVndAmount(amountText);
+  const amount = parsed?.kind === 'OK' ? parsed.amount : 0;
+  const wallet = wallets.find((w) => w.id === walletId);
+  const isBiz = wallet?.type === 'BUSINESS';
+  const cats = useMemo(() => {
+    const base = type === 'INCOME' ? INCOME_CATEGORIES : type === 'EXPENSE' ? EXPENSE_CATEGORIES : [];
+    const recent = settings.recentCategories.filter((c) => base.includes(c));
+    return [...new Set([...recent, ...base])];
+  }, [type, settings.recentCategories]);
+
+  const autoJar = type === 'EXPENSE' && !isBiz && !travel && category ? resolveJarForCategory(category, amount || 1, d.config) : undefined;
+  const jarId: JarId | undefined = type === 'EXPENSE' && !isBiz && !travel ? jarOverride ?? autoJar : undefined;
+
+  const build = (): Transaction => ({
+    id: editing?.id ?? newId('t'), date, type, amount, category: category || (type === 'TRANSFER' ? 'Chuyển ví nội bộ' : type === 'ADVANCE' ? 'Cho mượn' : 'Khác'),
+    walletId, toWalletId: type === 'TRANSFER' ? toWalletId || undefined : undefined,
+    jarId, fundId: type === 'EXPENSE' && travel && !isBiz ? 'fund_travel' : undefined,
+    tripId: type === 'EXPENSE' && travel ? editing?.tripId ?? d.trips.filter((t) => !t.isDeleted && t.status !== 'DONE').sort((a, b) => (a.startDate < b.startDate ? -1 : 1))[0]?.id : undefined,
+    note: note.trim().slice(0, 200), source: editing?.source ?? 'MANUAL', importBatchId: editing?.importBatchId, settlesId: editing?.settlesId,
+    syncStatus: 'PENDING', createdAt: editing?.createdAt ?? store.nowIso(), updatedAt: store.nowIso(), isDeleted: false,
+  });
+
+  const save = (skipGk = false) => {
+    const t = build();
+    if (!skipGk && type === 'EXPENSE' && !isBiz && !editing) {
+      const g = evaluateGatekeeper(d, { amount, jarId: t.jarId, today, tripId: t.tripId });
+      if (g.triggers.length) { setGk(g); return; }
+    }
+    const r = saveTransaction(store.getState().core, t, today, store.nowIso());
+    if (!r.ok) { setErrors(r.issues.filter((i) => i.severity === 'ERROR').map((i) => i.message)); setGk(null); return; }
+    store.commit(r.core);
+    if (category && !settings.recentCategories.slice(0, 1).includes(category)) store.updateSettings({ recentCategories: [category, ...settings.recentCategories.filter((c) => c !== category)].slice(0, 8) });
+    runner.requestSoon();
+    toast(editing ? 'Đã cập nhật' : 'Đã ghi');
+    onClose();
+  };
+  const del = () => {
+    if (!editing) return;
+    store.update((c) => softDeleteTransaction(c, editing.id, store.nowIso()));
+    runner.requestSoon();
+    toast('Đã xóa giao dịch', () => { store.update((c) => restoreTransaction(c, editing.id, store.nowIso())); runner.requestSoon(); });
+    onClose();
+  };
+
+  useEffect(() => { if (gk) document.getElementById('gk-note')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [gk]);
+  const canSave = amount > 0 && !!walletId && (type !== 'TRANSFER' || !!toWalletId);
+  return (
+    <div className="flex flex-col gap-4">
+      <Seg label="Loại giao dịch" value={type} onChange={(t) => { setType(t); setCategory(''); setJarOverride(undefined); setErrors([]); }} options={TYPES} />
+      <div className="field">
+        <label htmlFor="amt">Số tiền</label>
+        <input id="amt" className={`input kbd ${parsed && parsed.kind !== 'OK' ? 'err' : ''}`} style={{ height: 64 }} inputMode="decimal" autoFocus autoComplete="off" placeholder="55k, 2tr5, 1.200.000" value={amountText} onChange={(e) => { setAmountText(e.target.value); setErrors([]); }} />
+        <div className="t-cap" style={{ minHeight: 16 }}>
+          {parsed?.kind === 'OK' && <span className="c-sec">= {formatVnd(parsed.amount)}{parsed.needsConfirm ? ' · kiểm tra: củ = triệu, lít = trăm nghìn' : ''}</span>}
+          {parsed && parsed.kind !== 'OK' && <span className="err-text">{parsed.reason}</span>}
+        </div>
+      </div>
+      {(type === 'EXPENSE' || type === 'INCOME') && (
+        <div className="field"><span className="lbl">Danh mục</span>
+          <div className="scroll-x" role="group" aria-label="Danh mục">
+            {cats.map((c) => <button key={c} className="chip" aria-pressed={category === c} onClick={() => { setCategory(c); setJarOverride(undefined); }}><CatIcon category={c} type={type} size={16} />{c}</button>)}
+          </div>
+        </div>
+      )}
+      <div className="field"><span className="lbl">{type === 'TRANSFER' ? 'Từ ví' : 'Ví'}</span>
+        <div className="scroll-x" role="group" aria-label="Ví">{wallets.map((w) => <button key={w.id} className="chip" aria-pressed={walletId === w.id} onClick={() => setWalletId(w.id)}>{w.name}</button>)}</div>
+      </div>
+      {type === 'TRANSFER' && (
+        <div className="field"><span className="lbl">Đến ví</span>
+          <div className="scroll-x" role="group" aria-label="Ví đích">{wallets.filter((w) => w.id !== walletId).map((w) => <button key={w.id} className="chip" aria-pressed={toWalletId === w.id} onClick={() => setToWalletId(w.id)}>{w.name}</button>)}</div>
+        </div>
+      )}
+      {type === 'EXPENSE' && !isBiz && (
+        <div className="field"><span className="lbl">Nơi chịu chi</span>
+          <div className="scroll-x" role="group" aria-label="Hũ hoặc quỹ">
+            {(['jar_fixed', 'jar_guilt'] as JarId[]).map((j) => <button key={j} className="chip" aria-pressed={!travel && jarId === j} onClick={() => { setTravel(false); setJarOverride(j); }}>Hũ {JAR_NAME[j]}{!travel && !jarOverride && autoJar === j ? ' · tự chọn' : ''}</button>)}
+            <button className="chip" aria-pressed={travel} onClick={() => setTravel(!travel)}>Quỹ du lịch</button>
+          </div>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="field"><label htmlFor="dt">Ngày</label><input id="dt" type="date" className="input" max={today} value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label htmlFor="nt">Ghi chú</label><input id="nt" className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Tùy chọn" /></div>
+      </div>
+      {errors.length > 0 && <div role="alert" className="err-text">{errors.map((e) => <div key={e}>{e}</div>)}</div>}
+      {gk ? (
+        <>
+          <div id="gk-note"><GatekeeperNote gk={gk} amount={amount} /></div>
+          <div className="flex gap-3"><button className="btn flex-1" onClick={() => save(true)}>Vẫn ghi</button><button className="btn btn-glass flex-1" onClick={() => setGk(null)}>Sửa</button></div>
+        </>
+      ) : (
+        <div className="flex gap-3">
+          {editing && <button className="btn btn-glass btn-icon" aria-label="Xóa giao dịch" onClick={del}><Trash2 size={20} strokeWidth={1.75} /></button>}
+          <button className="btn flex-1" disabled={!canSave} onClick={() => save()}>Lưu</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text: string) => void }) {
+  const { core, settings } = useApp();
+  const { toast } = useUi();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [raw, setRaw] = useState<Parameters<typeof processQuickAdd>[0] | null>(null);
+  const [answers, setAnswers] = useState<Record<number, Answer>>({});
+  const [patches, setPatches] = useState<Record<number, Partial<Transaction>>>({});
+  const today = store.today();
+  const online = typeof navigator === 'undefined' || navigator.onLine;
+  const ready = isConfigured(settings) && online;
+
+  const result: QuickAddResult | null = useMemo(() => {
+    if (!raw) return null;
+    const r = processQuickAdd(raw, core.data, { today, now: store.nowIso(), answers });
+    return { ...r, drafts: r.drafts.map((dr) => (patches[dr.index] ? patchDraft(dr, patches[dr.index]!, core.data, today) : dr)) };
+  }, [raw, core.data, answers, patches, today]);
+
+  const analyze = async () => {
+    setBusy(true); setErr(''); setRaw(null); setAnswers({}); setPatches({});
+    const res = await requestQuickAdd(settings, core.data, text);
+    setBusy(false);
+    if (!res.ok) { setErr(res.error.message); return; }
+    setRaw(res.data);
+  };
+  const confirm = () => {
+    if (!result) return;
+    const r = commitDrafts(store.getState().core, result.drafts, today, store.nowIso());
+    store.commit(r.core); runner.requestSoon();
+    toast(`Đã ghi ${r.written} giao dịch`);
+    onClose();
+  };
+  const nReady = result?.drafts.filter((x) => x.status === 'READY').length ?? 0;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="field">
+        <label htmlFor="qa">Gõ tự nhiên, tối đa 5 giao dịch</label>
+        <textarea id="qa" className="input" maxLength={300} placeholder="sáng cafe 55k, mua dụng cụ 800k, trích 5tr sang quỹ du lịch" value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="t-cap c-muted text-right">{text.length}/300</div>
+      </div>
+      {!ready && (
+        <div className="card-sm glass-1 flex items-center gap-3"><WifiOff size={18} strokeWidth={1.75} /><div className="t-small flex-1">{!isConfigured(settings) ? 'Chưa nhập Web App URL và APP_SECRET ở Cài đặt.' : 'Đang offline: Quick-Add tắt.'}</div></div>
+      )}
+      {err && <div className="err-text" role="alert">{err}</div>}
+      <div className="flex gap-3">
+        <button className="btn btn-glass" onClick={() => onManual(text)} disabled={!text.trim()}>Nhập tay nội dung này</button>
+        <button className="btn flex-1" disabled={!ready || busy || !text.trim()} onClick={() => void analyze()}><Sparkles size={18} strokeWidth={1.75} />{busy ? 'Đang phân tích…' : 'Phân tích'}</button>
+      </div>
+      {result?.empty && <div className="t-small c-sec">Không tìm thấy giao dịch trong nội dung này.</div>}
+      {result?.extraNote && <div className="t-small c-warning">{result.extraNote}</div>}
+      {result?.drafts.map((dr) => (
+        <DraftCard key={dr.index} draft={dr} onAnswer={(a) => setAnswers((x) => ({ ...x, [dr.index]: a }))} onPatch={(p) => setPatches((x) => ({ ...x, [dr.index]: { ...x[dr.index], ...p } }))} />
+      ))}
+      {result && !result.empty && <button className="btn" disabled={nReady === 0} onClick={confirm}>Xác nhận {nReady} giao dịch</button>}
+    </div>
+  );
+}
+
+function DraftCard({ draft, onAnswer, onPatch }: { draft: Draft; onAnswer: (a: Answer) => void; onPatch: (p: Partial<Transaction>) => void }) {
+  const { core } = useApp();
+  const w = (id?: string) => core.data.wallets.find((x) => x.id === id)?.name ?? '';
+  const main = draft.txs[draft.txs.length - 1];
+  const amount = main?.amount ?? draft.fundMove?.amount ?? 0;
+  const needsJar = draft.status === 'NEEDS_INPUT' && main?.type === 'EXPENSE' && !main.jarId && !main.fundId && draft.issues.some((i) => i.code === 'V4');
+  const title = draft.fundMove ? `${draft.fundMove.direction === 'IN' ? 'Góp' : 'Rút'} ${FUND_NAMES[draft.fundMove.fundId].toLowerCase()}` : main ? main.category : draft.raw.category;
+  return (
+    <div className={`card-sm glass-1 flex flex-col gap-2 fade-in`} style={draft.status === 'BLOCKED' ? { borderColor: 'var(--error-bar)' } : undefined}>
+      <div className="flex items-center gap-3">
+        <div className="ico"><CatIcon category={title} type={main?.type} /></div>
+        <div className="flex-1 min-w-0">
+          <div style={{ fontWeight: 600 }}>{title}</div>
+          <div className="t-cap c-muted">{draft.fundMove ? `${w(draft.fundMove.walletId)} · không đổi số dư ví` : main ? `${main.type === 'TRANSFER' ? 'Chuyển' : main.type === 'INCOME' ? 'Thu' : main.type === 'ADVANCE' ? 'Ứng' : 'Chi'} · ${w(main.walletId)}${main.toWalletId ? ` → ${w(main.toWalletId)}` : ''}${main.jarId ? ` · Hũ ${JAR_NAME[main.jarId]}` : ''}${main.fundId ? ' · Quỹ du lịch' : ''} · ${main.date}` : draft.raw.amountText}</div>
+        </div>
+        {amount > 0 && <Money amount={amount} sign={main?.type === 'INCOME' ? 'income' : main?.type === 'EXPENSE' ? 'expense' : 'none'} />}
+      </div>
+      {draft.txs.length === 2 && <div className="t-cap c-sec">Cặp ghi sổ: chuyển {w(draft.txs[0]!.walletId)} → {w(draft.txs[0]!.toWalletId)} rồi chi tại ví kinh doanh.</div>}
+      {draft.chips.map((c) => <span key={c} className="chip-status chip-warn" style={{ borderRadius: 999, alignSelf: 'flex-start' }}>{c}</span>)}
+      {draft.status !== 'READY' && draft.issues.filter((i) => !(needsJar && i.code === 'V4')).map((i) => <div key={i.code + i.message} className="err-text">{i.message}</div>)}
+      {draft.question && (
+        <div className="flex flex-col gap-2"><div className="t-small" style={{ fontWeight: 600 }}>{draft.question.text}</div>
+          <div className="flex flex-wrap gap-2">{draft.question.options.map((o) => <button key={o.label} className="chip" onClick={() => onAnswer(o.answer)}>{o.label}</button>)}</div></div>
+      )}
+      {needsJar && <div className="flex gap-2">{(['jar_fixed', 'jar_guilt'] as JarId[]).map((j) => <button key={j} className="chip" onClick={() => onPatch({ jarId: j })}>Hũ {JAR_NAME[j]}</button>)}</div>}
+      {draft.gatekeeper && draft.status === 'READY' && <GatekeeperNote gk={draft.gatekeeper} amount={amount} />}
+    </div>
+  );
+}
