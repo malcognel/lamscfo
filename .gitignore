@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env*
+*.csv
+backup_*
+*backup*.json
+*.log
+.DS_Store
+coverage/
+# KHÔNG chặn *.json hàng loạt (Chốt chặn 3); cho phép rõ:
+!manifest.json
+!package.json
+!package-lock.json
+!tsconfig*.json
