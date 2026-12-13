@@ -8,6 +8,8 @@ import { getRangeReport, isPersonalWallet, isRefund, live, indexById } from '../
 import { listPeriods } from '../utils/compare';
 import { formatVndShort } from '../utils/moneyParser';
 import { needsBackupBanner } from '../app/backup';
+import { isConfigured } from '../app/api';
+import { cloudProtected, computeSaveState, saveLabel, saveTone } from '../app/saveStatus';
 import { pendingCount } from '../app/mutations';
 import { store, useApp, useSummary, useUi } from './ctx';
 import { Banner, Empty, Money, Seg } from './kit';
@@ -36,6 +38,16 @@ function Arc({ pct }: { pct: number }) {
       <circle cx={kx} cy={ky} r="6" fill="var(--btn-fg)" stroke="var(--accent)" strokeWidth="3" />
     </svg>
   );
+}
+
+function SaveStatus({ goSettings }: { goSettings: () => void }) {
+  const { core, settings, syncStatus } = useApp();
+  const st = computeSaveState({ configured: isConfigured(settings), syncStatus, pending: pendingCount(core.meta), lastSyncAt: core.meta.lastSyncAt });
+  const tone = saveTone(st);
+  const color = tone === 'ok' ? 'var(--success-bar)' : tone === 'warn' ? 'var(--warning, #C9A24D)' : 'var(--danger, #B5573F)';
+  const content = (<><span aria-hidden="true" style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 999, background: color, flex: 'none' }} /><span>{saveLabel(st)}</span></>);
+  if (st.kind === 'NOT_CONNECTED') return <button className="t-cap c-sec flex items-center gap-2 px-2 bg-transparent border-0 text-left" onClick={goSettings} role="status">{content}<span className="c-muted">· Kết nối</span></button>;
+  return <div className="t-cap c-sec flex items-center gap-2 px-2" role="status" aria-live="polite">{content}</div>;
 }
 
 function Header() {
@@ -259,20 +271,22 @@ function Reports({ onEdit, onCompare }: { onEdit: (t: Transaction) => void; onCo
 }
 
 export function Tab1({ goto }: { goto: (t: 'setup' | 'settings') => void }) {
-  const { core, settings } = useApp();
+  const { core, settings, syncStatus } = useApp();
   const [sheet, setSheet] = useState<{ editing?: Transaction } | null>(null);
   const [view, setView] = useState<'main' | 'compare'>('main');
   const today = store.today();
   const lastTx = live(core.data.transactions).map((t) => t.date).sort().pop();
   const idle = lastTx !== undefined && lastTx <= addDays(today, -2);
+  const cloudOk = cloudProtected(computeSaveState({ configured: isConfigured(settings), syncStatus, pending: pendingCount(core.meta), lastSyncAt: core.meta.lastSyncAt }), today);
   const failed = core.data.transactions.filter((t) => t.syncStatus === 'FAILED' && !t.isDeleted).length;
   const dowToday = new Date(`${today}T12:00:00Z`).getUTCDay();
   if (view === 'compare') return <Compare onBack={() => setView('main')} />;
   return (
     <div className="flex flex-col gap-3 fade-in">
       <Header />
+      <SaveStatus goSettings={() => goto('settings')} />
       {core.data.wallets.length === 0 && <Banner tone="info" title="Bắt đầu: thêm ví và số dư mở đầu" text="Số tiền thật bạn tự nhập trong app, không gõ qua chat." action={<button className="btn btn-sm" onClick={() => goto('setup')}>Thiết lập</button>} />}
-      {needsBackupBanner(dowToday, today, settings.lastBackupAt) && <Banner tone="warn" title="Hôm nay Chủ nhật: xuất backup" text="Lưu tệp vào thư mục riêng trong Google Drive cá nhân." action={<button className="btn btn-sm" onClick={() => goto('settings')}>Backup</button>} />}
+      {needsBackupBanner(dowToday, today, settings.lastBackupAt, cloudOk) && <Banner tone="warn" title="Hôm nay Chủ nhật: xuất backup" text="Lưu tệp vào thư mục riêng trong Google Drive cá nhân." action={<button className="btn btn-sm" onClick={() => goto('settings')}>Backup</button>} />}
       {idle && <Banner tone="info" title="2 ngày chưa ghi giao dịch nào" text="Chốt sổ nhanh 1–2 phút để số dư luôn đúng." />}
       {failed > 0 && <Banner tone="red" title={`${failed} giao dịch đồng bộ lỗi`} text="Mở giao dịch có chấm đỏ để sửa rồi lưu lại." />}
       {pendingCount(core.meta) > 0 && <div className="t-cap c-muted px-2"><span className="dot-pending mr-2" />{pendingCount(core.meta)} bản ghi chờ đồng bộ</div>}

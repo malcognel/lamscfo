@@ -8,6 +8,7 @@ import type { Blocker, CategoryRule, DateOrder, ImportOptions, ImportPlan, Inspe
 import { getReceivables } from '../utils/accountingEngine';
 import { mergeCsvTexts } from '../utils/csvMerge';
 import { formatVnd } from '../utils/moneyParser';
+import { isConfigured } from '../app/api';
 import { runner, store, useApp, useUi } from './ctx';
 
 type Preset = 'FIXED' | 'GUILT' | 'FOOD' | 'TRAVEL' | 'INCOME' | 'OUT' | 'IN' | 'ADVANCE' | 'SETTLE' | 'REFUND' | 'SAVE_IN' | 'SAVE_OUT' | 'SKIP';
@@ -143,7 +144,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
 }
 
 function Plan({ plan, decisions, setDecisions, onRecheck, onImport }: { plan: ImportPlan; decisions: Record<string, RowDecision>; setDecisions: (d: Record<string, RowDecision>) => void; onRecheck: () => void; onImport: () => void }) {
-  const { core } = useApp();
+  const { core, settings } = useApp();
   const s = plan.stats;
   const wallets = core.data.wallets.filter((w) => !w.isDeleted);
   const biz = wallets.find((w) => w.type === 'BUSINESS');
@@ -189,6 +190,7 @@ function Plan({ plan, decisions, setDecisions, onRecheck, onImport }: { plan: Im
         </div>)}
       <button className="btn" disabled={s.imported === 0} onClick={onImport}>Nhập {s.imported} giao dịch</button>
       <p className="t-cap c-muted m-0">Nhập xong có nút Hoàn tác (xóa mềm cả lô). Ghi chú CSV không được nhập theo mặc định.</p>
+      <p className="t-cap c-muted m-0">{isConfigured(settings) ? 'Nhập xong app tự đẩy lên Google Sheets theo từng lô 100 dòng; theo dõi dòng trạng thái ở Tab Sổ.' : 'Chưa kết nối Google: dữ liệu nhập xong chỉ nằm trên máy này và sẽ tự đẩy lên khi bạn lưu kết nối ở Cài đặt.'}</p>
     </section>
   );
 }

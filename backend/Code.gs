@@ -683,7 +683,7 @@ function parseQuickAdd_(text) {
 }
 
 var CFO_COMMANDS = {
-  WEEKLY_AUDIT: 'Chạy kiểm toán tuần theo mục [BÁO_CÁO_TUẦN]. Nêu 3 phát hiện quan trọng nhất, soi 3 điểm mù (A/B/C) so với trung bình 4 tuần, đưa đúng 3 hành động cho tuần tới, nhắc xuất backup.',
+  WEEKLY_AUDIT: 'Chạy kiểm toán tuần theo mục [BÁO_CÁO_TUẦN]. Nêu 3 phát hiện quan trọng nhất, soi 3 điểm mù (A/B/C) so với trung bình 4 tuần, đưa đúng 3 hành động cho tuần tới, nhắc kiểm tra bản backup tự động trong Drive.',
   GATEKEEPER: 'Chủ sở hữu muốn chi khoản ghi trong <du_lieu_nguoi_dung> (số tiền và mô tả). Áp dụng Nguyên tắc 3. Dùng [ĐỘ_TRỄ] (delayBizDays, travelGap) có sẵn. Kết luận ở một trong ba mức: không hại quỹ đạo / chấp nhận có điều kiện / không khuyến nghị.',
   CASHFLOW_3M: 'Diễn giải bảng [KỊCH_BẢN_3_KỲ] (BASE, RUN_RATE, TIẾT_CHẾ). Chỉ ra kỳ nào thặng dư âm, giả định đang dùng, và khuyến nghị chọn kịch bản nào cùng lý do.',
   CLOSE_SESSION: 'Tóm tắt buổi họp thành ĐÚNG 3 gạch đầu dòng, mỗi gạch ≤ 140 ký tự, nêu quyết định/cam kết và con số liên quan. Không thêm chữ nào ngoài 3 gạch.'
@@ -732,6 +732,45 @@ function setupSheets() {
   report.push('CLAUDE_API_KEY: ' + (p.getProperty('CLAUDE_API_KEY') ? 'đã đặt' : 'THIẾU'));
   console.log(report.join('\n'));
   return report;
+}
+
+// ---------- Backup tự động hằng tuần (chạy bằng trigger theo giờ; không phải action của doPost nên không ai gọi được từ ngoài) ----------
+// Lưu bản sao toàn bộ Sheet vào thư mục riêng trong Drive của chủ sở hữu, giữ BACKUP_KEEP bản gần nhất (mặc định 8). Không chia sẻ link thư mục.
+var BACKUP_FOLDER_NAME = "LÂM'S CFO - Backup";
+var BACKUP_PREFIX = 'CFO_backup_';
+var DEFAULT_BACKUP_KEEP = 8;
+function backupFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('BACKUP_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* thư mục cũ đã mất: tìm hoặc tạo lại */ } }
+  var it = DriveApp.getFoldersByName(BACKUP_FOLDER_NAME);
+  var folder = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER_NAME);
+  props.setProperty('BACKUP_FOLDER_ID', folder.getId());
+  return folder;
+}
+function runWeeklyBackup() {
+  return withLock_(function () {
+    SpreadsheetApp.flush();
+    var folder = backupFolder_();
+    var name = BACKUP_PREFIX + todayStr_() + '_' + Utilities.formatDate(new Date(), 'Asia/Saigon', 'HHmm');
+    DriveApp.getFileById(ss_().getId()).makeCopy(name, folder);
+    var keep = intProp_('BACKUP_KEEP', DEFAULT_BACKUP_KEEP), copies = [], it = folder.getFiles();
+    while (it.hasNext()) { var f = it.next(); if (f.getName().indexOf(BACKUP_PREFIX) === 0) copies.push(f); }
+    copies.sort(function (a, b) { return b.getDateCreated().getTime() - a.getDateCreated().getTime(); });
+    for (var i = keep; i < copies.length; i++) copies[i].setTrashed(true);
+    PropertiesService.getScriptProperties().setProperty('LAST_BACKUP_AT', nowIso_());
+    console.log('Backup xong: ' + name + ' · giữ ' + Math.min(copies.length, keep) + ' bản.');
+    return name;
+  });
+}
+/** Chạy MỘT lần trong trình soạn thảo Apps Script: cấp quyền Drive, đặt trigger Chủ nhật 03:00 (giờ Sài Gòn) và chạy thử một bản ngay. */
+function installWeeklyBackup() {
+  removeWeeklyBackup();
+  ScriptApp.newTrigger('runWeeklyBackup').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).inTimezone('Asia/Saigon').create();
+  return runWeeklyBackup();
+}
+function removeWeeklyBackup() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'runWeeklyBackup') ScriptApp.deleteTrigger(t); });
 }
 
 function call_(action, payload, secretOverride) {

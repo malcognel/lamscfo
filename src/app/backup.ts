@@ -48,9 +48,12 @@ export function mergeBackupData(current: AppData, incoming: AppData): AppData {
   };
 }
 
-/** Chủ chủ nhật & chưa xuất backup trong 7 ngày → hiện banner (K2 7.6). dow: 0 = Chủ nhật. */
-export function needsBackupBanner(todayDow: number, today: string, lastBackupAt?: string): boolean {
-  if (todayDow !== 0) return false;
+/**
+ * Chủ nhật & chưa xuất backup tay → hiện banner (K2 7.6). dow: 0 = Chủ nhật.
+ * Khi dữ liệu đã được lưu lên Google (cloudOk) thì không nhắc: Apps Script tự backup hằng tuần; backup tay chỉ còn là phương án phụ.
+ */
+export function needsBackupBanner(todayDow: number, today: string, lastBackupAt?: string, cloudOk = false): boolean {
+  if (cloudOk || todayDow !== 0) return false;
   if (!lastBackupAt) return true;
   return lastBackupAt.slice(0, 10) !== today;
 }
