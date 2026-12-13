@@ -110,6 +110,14 @@ export interface AmountJarRule {
 
 export type EmergencyAdjustPolicy = 'GIẢM_PHẢI_GÕ_XÁC_NHẬN' | 'CHẶN_TUYỆT_ĐỐI';
 
+/** Lớp phủ danh mục do chủ sở hữu quản lý: nhóm tự thêm, nhóm ẩn, nhóm cha. Danh mục mặc định và danh mục xuất hiện trong giao dịch vẫn được liệt kê. */
+export interface CategoryDef {
+  name: string;
+  type: 'EXPENSE' | 'INCOME';
+  parent?: string;
+  hidden?: boolean;
+}
+
 export interface Config {
   monthStartDay: number;
   paydayDay: number;
@@ -132,6 +140,7 @@ export interface Config {
   surplusTargetFund?: FundId;
   essentialMonthlyCost?: number;
   hasCreditCard: boolean; // P0.10
+  categories?: CategoryDef[];
 }
 
 /** Toàn bộ dữ liệu sổ mà accountingEngine nhận vào (hàm thuần). */
