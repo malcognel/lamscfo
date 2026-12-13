@@ -1,8 +1,10 @@
 // FAB: nhập tay ≤ 4 chạm + AI Quick-Add (thẻ xem trước, bấm Xác nhận mới ghi). Gatekeeper chỉ cảnh báo, không từ chối ghi sổ.
 import { useEffect, useMemo, useState } from 'react';
-import { Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
+import { Delete, Search, Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
 import type { JarId, Transaction, TxType } from '../types/finance';
-import { EXPENSE_CATEGORIES, FUND_NAMES, INCOME_CATEGORIES, newId } from '../app/model';
+import { FUND_NAMES, newId } from '../app/model';
+import { inferJar, pickerCategories } from '../app/categories';
+import { evalAmountExpr, frequentAmounts } from '../utils/amountExpr';
 import { restoreTransaction, saveTransaction, softDeleteTransaction } from '../app/mutations';
 import { commitDrafts, patchDraft, processQuickAdd, requestQuickAdd } from '../app/quickAdd';
 import type { Answer, Draft, QuickAddResult } from '../app/quickAdd';
@@ -47,6 +49,21 @@ export function EntrySheet({ editing, onClose }: { editing?: Transaction; onClos
   );
 }
 
+function CategorySheet({ list, type, value, onPick, onClose }: { list: Array<{ name: string; label: string }>; type: TxType; value: string; onPick: (c: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const shown = list.filter((c) => !needle || c.label.toLowerCase().includes(needle));
+  return (
+    <Sheet title="Chọn nhóm" onClose={onClose}>
+      <div className="field"><label htmlFor="catq" className="sr">Tìm nhóm</label><div style={{ position: 'relative' }}><Search size={18} strokeWidth={1.75} style={{ position: 'absolute', left: 16, top: 17 }} aria-hidden="true" /><input id="catq" className="input" style={{ paddingLeft: 44 }} placeholder="Tìm nhóm" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
+      <div className="hairline mt-2" style={{ maxHeight: '50vh', overflowY: 'auto' }}>
+        {shown.length === 0 ? <p className="t-small c-sec">Không có nhóm nào khớp. Thêm nhóm mới ở Tài khoản, mục Nhóm.</p> : shown.map((c) => (
+          <button key={c.name} className="row" onClick={() => onPick(c.name)} aria-pressed={value === c.name}><div className="ico"><CatIcon category={c.name} type={type} /></div><span className="flex-1 text-left">{c.label}</span></button>))}
+      </div>
+    </Sheet>
+  );
+}
+
 function Manual({ editing, initialNote, onClose }: { editing?: Transaction; initialNote: string; onClose: () => void }) {
   const { core, settings } = useApp();
   const { toast } = useUi();
@@ -67,17 +84,18 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
   const [errors, setErrors] = useState<string[]>([]);
   const [gk, setGk] = useState<GatekeeperResult | null>(null);
 
-  const parsed = amountText.trim() === '' ? null : parseVndAmount(amountText);
+  const isExpr = /[+×÷*/]|(^|[^\s])\s*-\s*\S|\d\s*x\s*\d/i.test(amountText.trim().replace(/^-/, ''));
+  const parsed = amountText.trim() === '' ? null : isExpr ? evalAmountExpr(amountText) : parseVndAmount(amountText);
   const amount = parsed?.kind === 'OK' ? parsed.amount : 0;
   const wallet = wallets.find((w) => w.id === walletId);
   const isBiz = wallet?.type === 'BUSINESS';
-  const cats = useMemo(() => {
-    const base = type === 'INCOME' ? INCOME_CATEGORIES : type === 'EXPENSE' ? EXPENSE_CATEGORIES : [];
-    const recent = settings.recentCategories.filter((c) => base.includes(c));
-    return [...new Set([...recent, ...base])];
-  }, [type, settings.recentCategories]);
+  const [catSheet, setCatSheet] = useState(false);
+  const allCats = useMemo(() => (type === 'INCOME' || type === 'EXPENSE' ? pickerCategories(d, type, settings.recentCategories, category) : []), [d, type, settings.recentCategories, category]);
+  const cats = allCats.slice(0, 8);
+  const freq = useMemo(() => (type === 'INCOME' || type === 'EXPENSE' ? frequentAmounts(d.transactions, category, type, today) : []), [d.transactions, category, type, today]);
+  const appendKey = (k: string) => { setAmountText((t) => (k === '⌫' ? t.slice(0, -1) : t + k)); setErrors([]); };
 
-  const autoJar = type === 'EXPENSE' && !isBiz && !travel && category ? resolveJarForCategory(category, amount || 1, d.config) : undefined;
+  const autoJar = type === 'EXPENSE' && !isBiz && !travel && category ? resolveJarForCategory(category, amount || 1, d.config) ?? inferJar(d, category) : undefined;
   const jarId: JarId | undefined = type === 'EXPENSE' && !isBiz && !travel ? jarOverride ?? autoJar : undefined;
 
   const build = (): Transaction => ({
@@ -120,15 +138,22 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
         <label htmlFor="amt">Số tiền</label>
         <input id="amt" className={`input kbd ${parsed && parsed.kind !== 'OK' ? 'err' : ''}`} style={{ height: 64 }} inputMode="decimal" autoFocus autoComplete="off" placeholder="55k, 2tr5, 1.200.000" value={amountText} onChange={(e) => { setAmountText(e.target.value); setErrors([]); }} />
         <div className="t-cap" style={{ minHeight: 16 }}>
-          {parsed?.kind === 'OK' && <span className="c-sec">= {formatVnd(parsed.amount)}{parsed.needsConfirm ? ' · kiểm tra: củ = triệu, lít = trăm nghìn' : ''}</span>}
-          {parsed && parsed.kind !== 'OK' && <span className="err-text">{parsed.reason}</span>}
+          {parsed?.kind === 'OK' && <span className="c-sec">= {formatVnd(parsed.amount)}{'needsConfirm' in parsed && parsed.needsConfirm ? ' · kiểm tra: củ = triệu, lít = trăm nghìn' : ''}</span>}
+          {parsed && parsed.kind !== 'OK' && 'reason' in parsed && <span className="err-text">{parsed.reason}</span>}
         </div>
+        <div className="scroll-x" role="group" aria-label="Phím máy tính" style={{ gap: 8 }}>
+          {['000', '+', '-', '×', '÷', '⌫'].map((k) => <button key={k} type="button" className="chip" aria-label={k === '⌫' ? 'Xóa ký tự cuối' : k === '-' ? 'Trừ' : k === '+' ? 'Cộng' : k === '×' ? 'Nhân' : k === '÷' ? 'Chia' : 'Thêm 000'} onClick={() => appendKey(k)}>{k === '⌫' ? <Delete size={16} strokeWidth={1.75} /> : k}</button>)}
+        </div>
+        {freq.length > 0 && <div className="scroll-x" role="group" aria-label="Số tiền hay dùng" style={{ gap: 8 }}>{freq.map((f) => <button key={f} type="button" className="chip" onClick={() => { setAmountText(String(f)); setErrors([]); }}>{formatVnd(f)}</button>)}</div>}
       </div>
       {(type === 'EXPENSE' || type === 'INCOME') && (
         <div className="field"><span className="lbl">Danh mục</span>
           <div className="scroll-x" role="group" aria-label="Danh mục">
-            {cats.map((c) => <button key={c} className="chip" aria-pressed={category === c} onClick={() => { setCategory(c); setJarOverride(undefined); }}><CatIcon category={c} type={type} size={16} />{c}</button>)}
+            {cats.map((c) => <button key={c.name} className="chip" aria-pressed={category === c.name} onClick={() => { setCategory(c.name); setJarOverride(undefined); }}><CatIcon category={c.name} type={type} size={16} />{c.label}</button>)}
+            {category && !cats.some((c) => c.name === category) && <button className="chip" aria-pressed="true"><CatIcon category={category} type={type} size={16} />{category}</button>}
+            <button className="chip" onClick={() => setCatSheet(true)}><Search size={16} strokeWidth={1.75} />Tất cả nhóm</button>
           </div>
+          {catSheet && <CategorySheet list={allCats} type={type} value={category} onPick={(c) => { setCategory(c); setJarOverride(undefined); setCatSheet(false); }} onClose={() => setCatSheet(false)} />}
         </div>
       )}
       <div className="field"><span className="lbl">{type === 'TRANSFER' ? 'Từ ví' : 'Ví'}</span>
