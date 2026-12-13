@@ -13,6 +13,18 @@ const writeLock = (s: LockState): void => localStorage.setItem(K_LOCK, JSON.stri
 
 function Pad({ value, onChange, onEnter, disabled }: { value: string; onChange: (v: string) => void; onEnter: () => void; disabled?: boolean }) {
   const press = (d: string) => { if (!disabled && value.length < PIN_MAX) onChange(value + d); };
+  // Bàn phím máy tính: phím số (cả bàn phím số), Backspace, Enter. Không bắt phím khi có tổ hợp Ctrl/Alt/Cmd.
+  useEffect(() => {
+    if (disabled) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); if (value.length < PIN_MAX) onChange(value + e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); onChange(value.slice(0, -1)); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (value.length >= 4) onEnter(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [disabled, value, onChange, onEnter]);
   return (
     <div className="flex flex-col items-center gap-6">
       <div className="flex gap-3" aria-label={`Đã nhập ${value.length} số`} role="img">{Array.from({ length: PIN_MAX }, (_, i) => <span key={i} className={`pin-dot ${i < value.length ? 'on' : ''}`} />)}</div>
