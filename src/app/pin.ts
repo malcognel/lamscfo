@@ -1,4 +1,6 @@
 // Khóa PIN (Chốt chặn 4): PBKDF2 + muối, không lưu PIN rõ; sai 5 lần khóa 5 phút. Không có cửa sau.
+// TẠM TẮT theo yêu cầu của Lâm (13/12/2026) trong lúc đang xây web. Bật lại: đổi thành true. PIN đã tạo vẫn nằm trong storage.
+export const PIN_LOCK_ENABLED = false;
 export const PIN_MIN = 4;
 export const PIN_MAX = 6;
 export const MAX_ATTEMPTS = 5;

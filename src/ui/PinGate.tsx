@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Delete, Lock } from 'lucide-react';
-import { afterFailure, afterSuccess, createPinRecord, isLocked, isValidPinFormat, PIN_MAX, remainingLockMs, verifyPin } from '../app/pin';
+import { afterFailure, afterSuccess, createPinRecord, isLocked, isValidPinFormat, PIN_LOCK_ENABLED, PIN_MAX, remainingLockMs, verifyPin } from '../app/pin';
 import type { LockState } from '../app/pin';
 import { store, useApp } from './ctx';
 
@@ -85,7 +85,7 @@ export function PinGate({ children }: { children: ReactNode }) {
   }, [value, pin]);
 
   if (store.getState().loadError) return <Screen title="Không mở được dữ liệu" hint={store.getState().loadError} >{null}</Screen>;
-  if (unlocked) return <>{children}</>;
+  if (!PIN_LOCK_ENABLED || unlocked) return <>{children}</>;
   if (!pin) {
     return (
       <Screen title={first ? 'Nhập lại PIN để xác nhận' : 'Tạo mã PIN'} hint="App khóa bằng PIN mỗi lần mở. PIN chỉ lưu trên máy này, không có cách khôi phục: hãy nhớ kỹ.">
