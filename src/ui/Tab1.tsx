@@ -1,10 +1,11 @@
 // Tab 1: Sổ Thu Chi & Ví Tiền. Header tài sản + quỹ vốn, ví, báo cáo (Ngày/Tháng/Năm), biểu đồ, danh sách theo ngày.
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Plus, Search, WalletCards } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Plus, Search, WalletCards } from 'lucide-react';
 import type { Transaction } from '../types/finance';
 import { addDays, getPeriod, makeYmd, parseYmd } from '../utils/dateUtils';
-import { getRangeReport, isPersonalWallet, live, indexById } from '../utils/accountingEngine';
+import { getRangeReport, isPersonalWallet, isRefund, live, indexById } from '../utils/accountingEngine';
+import { listPeriods } from '../utils/compare';
 import { formatVndShort } from '../utils/moneyParser';
 import { needsBackupBanner } from '../app/backup';
 import { pendingCount } from '../app/mutations';
@@ -12,6 +13,7 @@ import { store, useApp, useSummary, useUi } from './ctx';
 import { Banner, Empty, Money, Seg } from './kit';
 import { CatIcon } from './icons';
 import { EntrySheet } from './EntrySheet';
+import { Compare } from './Compare';
 
 type Scope = 'DAY' | 'MONTH' | 'YEAR';
 const PALETTE = ['#B5573F', '#6F8F7A', '#C9A24D', '#7C93A8', '#9C7B8E', '#A8A29A', '#D2A898'];
@@ -112,7 +114,7 @@ function shift(scope: Scope, anchor: string, dir: 1 | -1, startDay: number): str
   return makeYmd(parseYmd(anchor).y + dir, 6, 15);
 }
 
-function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
+function Reports({ onEdit, onCompare }: { onEdit: (t: Transaction) => void; onCompare: () => void }) {
   const { core } = useApp();
   const d = core.data;
   const today = store.today();
@@ -122,16 +124,30 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(60);
   const [pieBy, setPieBy] = useState<'CAT' | 'JAR'>('CAT');
+  const [walletId, setWalletId] = useState('');
+  const [cat, setCat] = useState('');
   const r = rangeOf(scope, anchor, startDay);
   const atEnd = r.to > today;
 
-  const rep = useMemo(() => getRangeReport(d, r.from, r.to), [d, r.from, r.to]);
   const wallets = useMemo(() => indexById(d.wallets), [d.wallets]);
+  const rep = useMemo(() => {
+    if (!walletId) return getRangeReport(d, r.from, r.to);
+    // một ví: Thu/Chi của riêng ví đó (kể cả ví kinh doanh), loại chuyển ví và điều chỉnh
+    let income = 0; let refunds = 0; let gross = 0; let adj = 0;
+    for (const t of live(d.transactions)) {
+      if (t.walletId !== walletId || t.date < r.from || t.date >= r.to) continue;
+      if (t.source === 'ADJUSTMENT') { adj += t.type === 'INCOME' ? t.amount : t.type === 'EXPENSE' ? -t.amount : 0; continue; }
+      if (t.type === 'INCOME') { if (isRefund(t)) refunds += t.amount; else income += t.amount; } else if (t.type === 'EXPENSE') gross += t.amount;
+    }
+    return { income, refunds, expenseGross: gross, netExpense: gross - refunds, adjustmentsNet: adj };
+  }, [d, r.from, r.to, walletId]);
+  const strip = useMemo(() => listPeriods(d, today, 12), [d, today]);
 
   const pie = useMemo(() => {
     const m = new Map<string, number>();
     for (const t of live(d.transactions)) {
-      if (t.type !== 'EXPENSE' || t.source === 'ADJUSTMENT' || t.date < r.from || t.date >= r.to || !isPersonalWallet(wallets.get(t.walletId))) continue;
+      if (t.type !== 'EXPENSE' || t.source === 'ADJUSTMENT' || t.date < r.from || t.date >= r.to) continue;
+      if (walletId ? t.walletId !== walletId : !isPersonalWallet(wallets.get(t.walletId))) continue;
       const k = pieBy === 'CAT' ? t.category : t.jarId === 'jar_fixed' ? 'Hũ cố định' : t.jarId === 'jar_guilt' ? 'Hũ hưởng thụ' : t.fundId === 'fund_travel' ? 'Quỹ du lịch' : 'Khác';
       m.set(k, (m.get(k) ?? 0) + t.amount);
     }
@@ -139,7 +155,7 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
     const top = arr.slice(0, 6).map(([name, value]) => ({ name, value }));
     const rest = arr.slice(6).reduce((s, [, v]) => s + v, 0);
     return rest > 0 ? [...top, { name: 'Khác', value: rest }] : top;
-  }, [d.transactions, wallets, r.from, r.to, pieBy]);
+  }, [d.transactions, wallets, r.from, r.to, pieBy, walletId]);
 
   const bars = useMemo(() => {
     const out: Array<{ name: string; Thu: number; Chi: number }> = [];
@@ -151,9 +167,9 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
 
   const txs = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return live(d.transactions).filter((t) => t.date >= r.from && t.date < r.to && (!needle || t.category.toLowerCase().includes(needle) || t.note.toLowerCase().includes(needle)))
+    return live(d.transactions).filter((t) => t.date >= r.from && t.date < r.to && (!walletId || t.walletId === walletId || t.toWalletId === walletId) && (!cat || t.category === cat) && (!needle || t.category.toLowerCase().includes(needle) || t.note.toLowerCase().includes(needle)))
       .sort((a, b) => (a.date === b.date ? (a.createdAt < b.createdAt ? 1 : -1) : a.date < b.date ? 1 : -1));
-  }, [d.transactions, r.from, r.to, q]);
+  }, [d.transactions, r.from, r.to, q, walletId, cat]);
   const shown = txs.slice(0, limit);
   const groups = useMemo(() => {
     const g: Array<{ date: string; items: Transaction[] }> = [];
@@ -164,12 +180,21 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
 
   return (
     <section className="flex flex-col gap-3" aria-label="Báo cáo">
-      <Seg label="Khoảng thời gian" value={scope} onChange={(s) => { setScope(s); setAnchor(today); setLimit(60); }} options={[['DAY', 'Ngày'], ['MONTH', 'Tháng'], ['YEAR', 'Năm']]} />
+      <Seg label="Khoảng thời gian" value={scope} onChange={(s) => { setScope(s); setAnchor(today); setLimit(60); setCat(''); }} options={[['DAY', 'Ngày'], ['MONTH', 'Tháng'], ['YEAR', 'Năm']]} />
+      <div className="scroll-x" role="group" aria-label="Lọc theo ví">
+        <button className="chip" aria-pressed={walletId === ''} onClick={() => { setWalletId(''); setCat(''); }}>Tất cả ví</button>
+        {d.wallets.filter((w) => !w.isDeleted && !w.isArchived).map((w) => <button key={w.id} className="chip" aria-pressed={walletId === w.id} onClick={() => { setWalletId(w.id); setCat(''); }}>{w.name}</button>)}
+      </div>
+      {scope === 'MONTH' && strip.length > 1 && (
+        <div className="scroll-x" role="group" aria-label="Chọn kỳ">
+          {[...strip].reverse().map((p) => <button key={p.key} className="chip" aria-pressed={r.from === p.start} onClick={() => { setAnchor(p.start); setCat(''); }}>{p.key.slice(5)}/{p.key.slice(2, 4)}</button>)}
+        </div>)}
       <div className="flex items-center justify-between">
         <button className="btn btn-glass btn-icon" aria-label="Kỳ trước" onClick={() => setAnchor(shift(scope, anchor, -1, startDay))}><ChevronLeft size={20} strokeWidth={1.75} /></button>
         <div className="t-h3">{r.label}</div>
         <button className="btn btn-glass btn-icon" aria-label="Kỳ sau" disabled={atEnd} onClick={() => setAnchor(shift(scope, anchor, 1, startDay))}><ChevronRight size={20} strokeWidth={1.75} /></button>
       </div>
+      <button className="btn btn-glass self-start" onClick={onCompare}><BarChart3 size={18} strokeWidth={1.75} />So sánh các tháng</button>
       <div className="grid grid-cols-2 gap-3">
         <div className="card-sm glass-1"><div className="t-meta c-muted">Thu</div><div className="t-money-md mt-1"><Money amount={rep.income} sign="income" /></div></div>
         <div className="card-sm glass-1"><div className="t-meta c-muted">Chi (ròng)</div><div className="t-money-md mt-1"><Money amount={rep.netExpense} sign="expense" /></div></div>
@@ -185,7 +210,7 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
               <ResponsiveContainer><PieChart><Pie data={pie} dataKey="value" innerRadius={38} outerRadius={62} paddingAngle={2} stroke="none" isAnimationActive={false}>{pie.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}</Pie></PieChart></ResponsiveContainer>
             </div>
             <ul className="list-none m-0 p-0 flex-1 min-w-0 flex flex-col gap-1">{pie.map((p, i) => (
-              <li key={p.name} className="flex items-center gap-2 t-small"><span style={{ width: 10, height: 10, borderRadius: 3, background: PALETTE[i % PALETTE.length], flex: 'none' }} /><span className="flex-1 truncate">{p.name}</span><Money amount={p.value} short /></li>))}</ul>
+              <li key={p.name}><button className="flex items-center gap-2 t-small w-full bg-transparent border-0 p-0 text-left" style={{ minHeight: 28 }} disabled={pieBy !== 'CAT' || p.name === 'Khác'} aria-pressed={cat === p.name} onClick={() => setCat(cat === p.name ? '' : p.name)}><span style={{ width: 10, height: 10, borderRadius: 3, background: PALETTE[i % PALETTE.length], flex: 'none' }} /><span className="flex-1 truncate" style={{ fontWeight: cat === p.name ? 700 : 500 }}>{p.name}</span><Money amount={p.value} short /></button></li>))}</ul>
           </div>)}
       </div>
       <div className="card glass-1">
@@ -206,6 +231,7 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
       <div className="field"><label htmlFor="q" className="sr">Tìm theo danh mục hoặc ghi chú</label>
         <div style={{ position: 'relative' }}><Search size={18} strokeWidth={1.75} style={{ position: 'absolute', left: 16, top: 17 }} aria-hidden="true" /><input id="q" className="input" style={{ paddingLeft: 44 }} placeholder="Tìm danh mục hoặc ghi chú" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
 
+      {cat && <div className="flex items-center gap-2"><span className="t-small c-sec">Đang lọc danh mục:</span><button className="chip on" onClick={() => setCat('')}>{cat} ✕</button></div>}
       {groups.length === 0 ? <div className="card glass-1"><Empty icon={<Plus size={24} strokeWidth={1.75} />} title="Chưa có giao dịch" hint="Chạm nút + để ghi giao dịch đầu tiên." /></div> : (
         <div className="card glass-1" style={{ padding: '8px 16px' }}>
           {groups.map((g) => {
@@ -235,11 +261,13 @@ function Reports({ onEdit }: { onEdit: (t: Transaction) => void }) {
 export function Tab1({ goto }: { goto: (t: 'setup' | 'settings') => void }) {
   const { core, settings } = useApp();
   const [sheet, setSheet] = useState<{ editing?: Transaction } | null>(null);
+  const [view, setView] = useState<'main' | 'compare'>('main');
   const today = store.today();
   const lastTx = live(core.data.transactions).map((t) => t.date).sort().pop();
   const idle = lastTx !== undefined && lastTx <= addDays(today, -2);
   const failed = core.data.transactions.filter((t) => t.syncStatus === 'FAILED' && !t.isDeleted).length;
   const dowToday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  if (view === 'compare') return <Compare onBack={() => setView('main')} />;
   return (
     <div className="flex flex-col gap-3 fade-in">
       <Header />
@@ -249,7 +277,7 @@ export function Tab1({ goto }: { goto: (t: 'setup' | 'settings') => void }) {
       {failed > 0 && <Banner tone="red" title={`${failed} giao dịch đồng bộ lỗi`} text="Mở giao dịch có chấm đỏ để sửa rồi lưu lại." />}
       {pendingCount(core.meta) > 0 && <div className="t-cap c-muted px-2"><span className="dot-pending mr-2" />{pendingCount(core.meta)} bản ghi chờ đồng bộ</div>}
       <Wallets />
-      <Reports onEdit={(t) => setSheet({ editing: t })} />
+      <Reports onEdit={(t) => setSheet({ editing: t })} onCompare={() => setView('compare')} />
       <button className="fab" aria-label="Ghi giao dịch mới" onClick={() => setSheet({})}><Plus size={28} strokeWidth={2} /></button>
       {sheet && <EntrySheet editing={sheet.editing} onClose={() => setSheet(null)} />}
     </div>
