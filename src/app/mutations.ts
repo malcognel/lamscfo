@@ -1,5 +1,7 @@
 // Thay đổi sổ dưới dạng hàm thuần: nhận Core {data, meta}, trả Core mới + vấn đề kiểm tra. Mọi thay đổi tăng updatedAt, đánh dấu PENDING.
-import type { Config, Fund, FundMove, JarConfig, Transaction, Trip, ValidationIssue, Wallet } from '../types/finance';
+import type { CategoryDef, Config, Fund, FundMove, JarConfig, Transaction, Trip, ValidationIssue, Wallet } from '../types/finance';
+import { upsertDef, canRename, validateCategoryName, ADJUST_CATEGORY } from './categories';
+import type { CatType } from './categories';
 import { validateFundMove, validateTransaction, validateWallet, hasErrors } from '../utils/validate';
 import type { AppData, EntityName, SyncMeta } from './model';
 import { CONFIG_RECORD_ID } from './model';
@@ -143,4 +145,84 @@ export function requeue(core: Core, entity: EntityName, id: string): Core {
   const meta = withPending(core.meta, entity, id);
   if (entity !== 'Transactions') return { ...core, meta };
   return { data: { ...core.data, transactions: core.data.transactions.map((t) => (t.id === id ? { ...t, syncStatus: 'PENDING' as const } : t)) }, meta };
+}
+
+/** Xóa mềm nhiều giao dịch một lượt; trả về danh sách id đã xóa để Hoàn tác. */
+export function softDeleteMany(core: Core, ids: string[], now: string): { core: Core; deleted: string[] } {
+  const want = new Set(ids);
+  const deleted: string[] = [];
+  let next = core;
+  for (const t of core.data.transactions) {
+    if (!want.has(t.id) || t.isDeleted) continue;
+    next = softDeleteTransaction(next, t.id, now);
+    deleted.push(t.id);
+  }
+  return { core: next, deleted };
+}
+export function restoreMany(core: Core, ids: string[], now: string): Core {
+  return ids.reduce((c, id) => restoreTransaction(c, id, now), core);
+}
+
+/** Điều chỉnh số dư ví về số thực tế: tạo giao dịch ADJUSTMENT (không tính thu/chi, không vào hũ). */
+export function adjustWalletBalance(core: Core, walletId: string, actualBalance: number, date: string, now: string, newId: (p: string) => string): { core: Core; delta: number } {
+  const w = core.data.wallets.find((x) => x.id === walletId && !x.isDeleted);
+  if (!w || !Number.isInteger(actualBalance)) return { core, delta: 0 };
+  let bal = w.openingBalance;
+  for (const t of core.data.transactions) {
+    if (t.isDeleted || t.date > date) continue;
+    if (t.walletId === walletId) bal += t.type === 'INCOME' ? t.amount : t.type === 'EXPENSE' ? -t.amount : t.type === 'TRANSFER' ? -t.amount : t.settlesId ? t.amount : -t.amount;
+    else if (t.type === 'TRANSFER' && t.toWalletId === walletId) bal += t.amount;
+  }
+  const delta = actualBalance - bal;
+  if (delta === 0) return { core, delta: 0 };
+  const rec: Transaction = {
+    id: newId('t'), date, type: delta > 0 ? 'INCOME' : 'EXPENSE', amount: Math.abs(delta), category: ADJUST_CATEGORY, walletId,
+    note: '', source: 'ADJUSTMENT', syncStatus: 'PENDING', createdAt: now, updatedAt: now, isDeleted: false,
+  };
+  return { core: { data: { ...core.data, transactions: [...core.data.transactions, rec] }, meta: withPending(core.meta, 'Transactions', rec.id) }, delta };
+}
+
+/** Lưu lớp phủ nhóm (thêm, ẩn, nhóm cha) vào Config. */
+export function saveCategory(core: Core, def: CategoryDef, now: string): { core: Core; error?: string } {
+  const v = validateCategoryName(def.name);
+  if (!v.ok) return { core, error: v.reason };
+  const name = def.name.trim();
+  if (def.parent && (def.parent === name)) return { core, error: 'Nhóm cha không được trùng chính nó.' };
+  return { core: saveConfig(core, { categories: upsertDef(core.data.config.categories, { ...def, name }) }, now) };
+}
+
+export function setCategoryJar(core: Core, name: string, jar: 'jar_fixed' | 'jar_guilt' | undefined, now: string): Core {
+  const map = { ...core.data.config.categoryJarMap };
+  if (jar) map[name] = jar; else delete map[name];
+  return saveConfig(core, { categoryJarMap: map }, now);
+}
+
+/**
+ * Đổi tên (hoặc gộp vào nhóm khác): cập nhật mọi giao dịch cùng loại, chuyển hũ mặc định, ẩn tên cũ.
+ * Giao dịch đổi nhóm không đổi hũ đã ghi trước đó. Gộp vào nhóm có sẵn thì dùng hũ mặc định của nhóm đích.
+ */
+export function renameCategory(core: Core, from: string, to: string, type: CatType, now: string): { core: Core; changed: number; error?: string } {
+  const check = validateCategoryName(to);
+  if (!check.ok) return { core, changed: 0, error: check.reason };
+  const target = to.trim();
+  if (target === from) return { core, changed: 0 };
+  const can = canRename(core.data.config, from);
+  if (!can.ok) return { core, changed: 0, error: can.reason };
+  if (core.data.config.categoryJarRules[target]) return { core, changed: 0, error: 'Không gộp vào nhóm có quy tắc tách hũ theo số tiền.' };
+  let next = core; let changed = 0;
+  const wantType = type === 'EXPENSE' ? 'EXPENSE' : 'INCOME';
+  for (const t of core.data.transactions) {
+    if (t.category !== from || t.type !== wantType || t.source === 'ADJUSTMENT') continue;
+    const rec: Transaction = { ...t, category: target, updatedAt: bump(t.updatedAt, now), syncStatus: 'PENDING' };
+    next = { data: { ...next.data, transactions: upsert(next.data.transactions, rec) }, meta: withPending(next.meta, 'Transactions', rec.id) };
+    changed += 1;
+  }
+  const cfg = next.data.config;
+  const map = { ...cfg.categoryJarMap };
+  if (map[from] && !map[target]) map[target] = map[from];
+  delete map[from];
+  let defs = upsertDef(cfg.categories, { name: from, type, hidden: true });
+  defs = defs.map((d) => (d.type === type && d.parent === from ? { ...d, parent: target } : d));
+  defs = upsertDef(defs, { name: target, type, ...(defs.find((d) => d.name === target && d.type === type)?.parent ? { parent: defs.find((d) => d.name === target && d.type === type)!.parent } : {}) });
+  return { core: saveConfig(next, { categoryJarMap: map, categories: defs }, now), changed };
 }

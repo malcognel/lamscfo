@@ -35,6 +35,16 @@ export function demoData(today: string, now: string): AppData {
     mk(8, 1, 'INCOME', 3_200_000, 'Bán hàng', 'demo_biz'),
     mk(9, 0, 'EXPENSE', 45_000, 'Cafe', 'demo_cash', 'jar_guilt'),
   ];
+  // 5 kỳ trước (số giả, có biến động để xem báo cáo so sánh)
+  const seed: Array<[number, number, number, number]> = [[41, 9, 4, 3], [43, 8, 14, 5], [40, 8, 5, 12], [42, 8, 7, 4], [40, 8, 6, 3]];
+  seed.forEach(([sal, rent, guilt, trav], i) => {
+    const base = addDays(start, -30 * (i + 1) - 3);
+    const m = (n: number, off: number, type: Transaction['type'], amount: number, category: string, walletId: string, jarId?: Transaction['jarId'], fundId?: Transaction['fundId']): Transaction =>
+      ({ id: `demo_h${i}_${n}`, date: addDays(base, off), type, amount, category, walletId, jarId, fundId, note: '', source: 'MANUAL', syncStatus: 'PENDING', createdAt: now, updatedAt: now, isDeleted: false });
+    transactions.push(m(1, 4, 'INCOME', sal * 1_000_000, 'Lương', 'demo_bank'), m(2, 5, 'EXPENSE', rent * 1_000_000, 'Nhà ở', 'demo_bank', 'jar_fixed'),
+      m(3, 8, 'EXPENSE', 2_100_000, 'Đi chợ', 'demo_cash', 'jar_fixed'), m(4, 12, 'EXPENSE', guilt * 1_000_000, 'Quà tặng', 'demo_bank', 'jar_guilt'),
+      m(5, 15, 'EXPENSE', 1_900_000, 'Cafe', 'demo_cash', 'jar_guilt'), m(6, 20, 'EXPENSE', trav * 1_000_000, 'Du lịch', 'demo_bank', undefined, 'fund_travel'));
+  });
   const fundMoves: FundMove[] = [
     { id: 'demo_fm1', date: addDays(today, -9) < start ? start : addDays(today, -9), fundId: 'fund_biz_capital', direction: 'IN', amount: 5_000_000, walletId: 'demo_bank', note: '', source: 'MANUAL', updatedAt: now, isDeleted: false },
   ];

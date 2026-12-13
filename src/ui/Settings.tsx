@@ -68,7 +68,7 @@ export function Settings({ goImport }: { goImport: () => void }) {
       </section>
       <section className="card glass-1 flex flex-col gap-3">
         <h2 className="t-h3 m-0">Kết nối Google Sheets</h2>
-        <p className="t-cap c-sec m-0">Chỉ nhập tại đây. Không đưa vào backup, không lưu trong mã nguồn.</p>
+        <p className="t-cap c-sec m-0">Chỉ nhập tại đây. Không đưa vào backup, không lưu trong mã nguồn. Sau khi kết nối, app tự lưu lên Google mỗi lần ghi sổ, khi mở app và khi có mạng lại; không cần bấm gì.</p>
         <div className="field"><label htmlFor="url">Web App URL</label><input id="url" className="input" autoComplete="off" autoCapitalize="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" /></div>
         <div className="field"><label htmlFor="sec">APP_SECRET</label><input id="sec" className="input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} /></div>
         {msg && <div className="err-text" role="alert">{msg}</div>}
@@ -87,7 +87,7 @@ export function Settings({ goImport }: { goImport: () => void }) {
       </section>
       <section className="card glass-1 flex flex-col gap-3">
         <h2 className="t-h3 m-0">Backup & khôi phục</h2>
-        <p className="t-cap c-sec m-0">Backup chứa toàn bộ sổ, không chứa URL, APP_SECRET hay PIN. Lưu vào thư mục riêng trong Google Drive cá nhân, không chia sẻ link.</p>
+        <p className="t-cap c-sec m-0">Khi đã kết nối, mọi ghi sổ và nhập CSV tự đẩy lên Google Sheets, và Apps Script tự sao chép Sheet vào thư mục Drive riêng mỗi Chủ nhật. Xuất backup tay chỉ là phương án phụ. Tệp backup không chứa URL, APP_SECRET hay PIN; lưu trong thư mục riêng, không chia sẻ link.</p>
         <button className="btn" onClick={() => void exportBackup()}>Xuất backup JSON</button>
         <button className="btn btn-glass" onClick={() => file.current?.click()}>Khôi phục từ tệp</button>
         <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />

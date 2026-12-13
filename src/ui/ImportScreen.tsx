@@ -6,7 +6,9 @@ import { addImported, replaceTransactions } from '../app/mutations';
 import { buildImportPlan, decodeCsvBytes, inspectCsv, undoImportBatch } from '../utils/csvImporter';
 import type { Blocker, CategoryRule, DateOrder, ImportOptions, ImportPlan, Inspection, RowDecision } from '../utils/csvImporter';
 import { getReceivables } from '../utils/accountingEngine';
+import { mergeCsvTexts } from '../utils/csvMerge';
 import { formatVnd } from '../utils/moneyParser';
+import { isConfigured } from '../app/api';
 import { runner, store, useApp, useUi } from './ctx';
 
 type Preset = 'FIXED' | 'GUILT' | 'FOOD' | 'TRAVEL' | 'INCOME' | 'OUT' | 'IN' | 'ADVANCE' | 'SETTLE' | 'REFUND' | 'SAVE_IN' | 'SAVE_OUT' | 'SKIP';
@@ -40,6 +42,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
   const [decisions, setDecisions] = useState<Record<string, RowDecision>>({});
   const [result, setResult] = useState<ReturnType<typeof buildImportPlan> | null>(null);
   const [err, setErr] = useState('');
+  const [files, setFiles] = useState('');
   const wallets = d.wallets.filter((w) => !w.isDeleted);
 
   const guess = (name: string): Preset | undefined => {
@@ -48,10 +51,15 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
     if (/lương|thu nhập|bán hàng/i.test(name)) return 'INCOME';
     return undefined;
   };
-  const onFile = async (f: File | undefined) => {
-    if (!f) return;
+  const onFile = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
     setErr(''); setResult(null);
-    const dec = decodeCsvBytes(new Uint8Array(await f.arrayBuffer()));
+    const decoded = [];
+    for (const f of [...list].sort((a, b) => (a.name < b.name ? -1 : 1))) decoded.push({ name: f.name, ...decodeCsvBytes(new Uint8Array(await f.arrayBuffer())) });
+    const merged = mergeCsvTexts(decoded);
+    if (!merged.ok) { setErr(merged.error); setInsp(null); return; }
+    setFiles(`${merged.files} file, ${merged.rows} dòng`);
+    const dec = { text: merged.text, warnings: decoded.flatMap((x) => x.warnings.map((w) => `${x.name}: ${w}`)) };
     const i = inspectCsv(dec.text);
     setText(dec.text); setInsp(i); setWarn(dec.warnings);
     const g: Record<string, Preset> = {};
@@ -96,8 +104,9 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
     <div className="flex flex-col gap-3 fade-in">
       <div className="flex items-center gap-3"><button className="btn btn-glass btn-icon" aria-label="Quay lại" onClick={onBack}><ArrowLeft size={20} strokeWidth={1.75} /></button><h1 className="t-h2 m-0">Nhập CSV</h1></div>
       <section className="card glass-1 flex flex-col gap-3">
-        <p className="t-small c-sec m-0">Chọn tệp CSV xuất từ Money Lover. Tệp được xử lý ngay trên máy, không gửi đi đâu và không lưu vào mã nguồn.</p>
-        <input type="file" accept=".csv,text/csv" aria-label="Chọn tệp CSV" onChange={(e) => void onFile(e.target.files?.[0])} />
+        <p className="t-small c-sec m-0">Chọn một hoặc nhiều tệp CSV (ví dụ cả 11 tháng cùng lúc). Tệp được xử lý ngay trên máy, không gửi đi đâu và không lưu vào mã nguồn. Nhập lại tệp cũ không bị trùng.</p>
+        <input type="file" multiple accept=".csv,text/csv" aria-label="Chọn tệp CSV" onChange={(e) => void onFile(e.target.files)} />
+        {files && <div className="t-cap c-sec">Đã gộp: {files}</div>}
         {err && <div className="err-text" role="alert">{err}</div>}
         {warn.map((w) => <div key={w} className="t-small c-warning">{w}</div>)}
       </section>
@@ -135,7 +144,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
 }
 
 function Plan({ plan, decisions, setDecisions, onRecheck, onImport }: { plan: ImportPlan; decisions: Record<string, RowDecision>; setDecisions: (d: Record<string, RowDecision>) => void; onRecheck: () => void; onImport: () => void }) {
-  const { core } = useApp();
+  const { core, settings } = useApp();
   const s = plan.stats;
   const wallets = core.data.wallets.filter((w) => !w.isDeleted);
   const biz = wallets.find((w) => w.type === 'BUSINESS');
@@ -181,6 +190,7 @@ function Plan({ plan, decisions, setDecisions, onRecheck, onImport }: { plan: Im
         </div>)}
       <button className="btn" disabled={s.imported === 0} onClick={onImport}>Nhập {s.imported} giao dịch</button>
       <p className="t-cap c-muted m-0">Nhập xong có nút Hoàn tác (xóa mềm cả lô). Ghi chú CSV không được nhập theo mặc định.</p>
+      <p className="t-cap c-muted m-0">{isConfigured(settings) ? 'Nhập xong app tự đẩy lên Google Sheets theo từng lô 100 dòng; theo dõi dòng trạng thái ở Tab Sổ.' : 'Chưa kết nối Google: dữ liệu nhập xong chỉ nằm trên máy này và sẽ tự đẩy lên khi bạn lưu kết nối ở Cài đặt.'}</p>
     </section>
   );
 }

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Delete, Lock } from 'lucide-react';
-import { afterFailure, afterSuccess, createPinRecord, isLocked, isValidPinFormat, PIN_MAX, remainingLockMs, verifyPin } from '../app/pin';
+import { afterFailure, afterSuccess, createPinRecord, isLocked, isValidPinFormat, PIN_LOCK_ENABLED, PIN_MAX, remainingLockMs, verifyPin } from '../app/pin';
 import type { LockState } from '../app/pin';
 import { store, useApp } from './ctx';
 
@@ -13,6 +13,18 @@ const writeLock = (s: LockState): void => localStorage.setItem(K_LOCK, JSON.stri
 
 function Pad({ value, onChange, onEnter, disabled }: { value: string; onChange: (v: string) => void; onEnter: () => void; disabled?: boolean }) {
   const press = (d: string) => { if (!disabled && value.length < PIN_MAX) onChange(value + d); };
+  // Bàn phím máy tính: phím số (cả bàn phím số), Backspace, Enter. Không bắt phím khi có tổ hợp Ctrl/Alt/Cmd.
+  useEffect(() => {
+    if (disabled) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); if (value.length < PIN_MAX) onChange(value + e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); onChange(value.slice(0, -1)); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (value.length >= 4) onEnter(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [disabled, value, onChange, onEnter]);
   return (
     <div className="flex flex-col items-center gap-6">
       <div className="flex gap-3" aria-label={`Đã nhập ${value.length} số`} role="img">{Array.from({ length: PIN_MAX }, (_, i) => <span key={i} className={`pin-dot ${i < value.length ? 'on' : ''}`} />)}</div>
@@ -73,7 +85,7 @@ export function PinGate({ children }: { children: ReactNode }) {
   }, [value, pin]);
 
   if (store.getState().loadError) return <Screen title="Không mở được dữ liệu" hint={store.getState().loadError} >{null}</Screen>;
-  if (unlocked) return <>{children}</>;
+  if (!PIN_LOCK_ENABLED || unlocked) return <>{children}</>;
   if (!pin) {
     return (
       <Screen title={first ? 'Nhập lại PIN để xác nhận' : 'Tạo mã PIN'} hint="App khóa bằng PIN mỗi lần mở. PIN chỉ lưu trên máy này, không có cách khôi phục: hãy nhớ kỹ.">
