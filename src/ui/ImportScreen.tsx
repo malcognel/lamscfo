@@ -11,11 +11,11 @@ import { formatVnd } from '../utils/moneyParser';
 import { isConfigured } from '../app/api';
 import { runner, store, useApp, useUi } from './ctx';
 
-type Preset = 'FIXED' | 'GUILT' | 'FOOD' | 'TRAVEL' | 'INCOME' | 'OUT' | 'IN' | 'ADVANCE' | 'SETTLE' | 'REFUND' | 'SAVE_IN' | 'SAVE_OUT' | 'SKIP';
+type Preset = 'FIXED' | 'GUILT' | 'FOOD' | 'TRAVEL' | 'INCOME' | 'OUT' | 'IN' | 'ADVANCE' | 'SETTLE' | 'REFUND' | 'SAVE_IN' | 'SAVE_OUT' | 'ADJUST' | 'SKIP';
 const PRESETS: Array<[Preset, string]> = [
   ['FIXED', 'Chi → Hũ cố định'], ['GUILT', 'Chi → Hũ hưởng thụ'], ['FOOD', 'Chi → Ăn uống (tách theo ngưỡng)'], ['TRAVEL', 'Chi → Quỹ du lịch'],
   ['INCOME', 'Thu nhập'], ['OUT', 'Chuyển ví (ra)'], ['IN', 'Chuyển ví (vào)'], ['SAVE_IN', 'Gửi tiết kiệm'], ['SAVE_OUT', 'Rút tiết kiệm'],
-  ['ADVANCE', 'Cho ứng / chi hộ'], ['SETTLE', 'Hoàn ứng'], ['REFUND', 'Hoàn tiền'], ['SKIP', 'Bỏ qua'],
+  ['ADVANCE', 'Cho ứng / chi hộ'], ['SETTLE', 'Hoàn ứng'], ['REFUND', 'Hoàn tiền'], ['ADJUST', 'Chỉ chỉnh số dư ví (không tính thu/chi)'], ['SKIP', 'Bỏ qua'],
 ];
 const BLOCKER_TEXT = (b: Blocker): string => {
   switch (b.code) {
@@ -80,7 +80,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
         : p === 'FOOD' ? { kind: 'EXPENSE', jar: d.config.categoryJarRules['Ăn uống'] ?? { threshold: 100_000, below: 'jar_fixed', atOrAbove: 'jar_guilt' } }
         : p === 'TRAVEL' ? { kind: 'EXPENSE', fundId: 'fund_travel' } : p === 'INCOME' ? { kind: 'INCOME' } : p === 'OUT' ? { kind: 'TRANSFER_OUT' } : p === 'IN' ? { kind: 'TRANSFER_IN' }
         : p === 'SAVE_IN' ? { kind: 'SAVINGS_DEPOSIT', counterWalletId: savings } : p === 'SAVE_OUT' ? { kind: 'SAVINGS_WITHDRAW', counterWalletId: savings }
-        : p === 'ADVANCE' ? { kind: 'ADVANCE' } : p === 'SETTLE' ? { kind: 'ADVANCE_SETTLE', settlesCategory: advCat } : p === 'REFUND' ? { kind: 'REFUND' } : { kind: 'SKIP' };
+        : p === 'ADVANCE' ? { kind: 'ADVANCE' } : p === 'SETTLE' ? { kind: 'ADVANCE_SETTLE', settlesCategory: advCat } : p === 'REFUND' ? { kind: 'REFUND' } : p === 'ADJUST' ? { kind: 'ADJUST' } : { kind: 'SKIP' };
     }
     return out;
   }, [presets, wallets, d.config.categoryJarRules]);
@@ -88,7 +88,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
   const preview = () => {
     setErr('');
     const opt: ImportOptions = {
-      state: d, today: store.today(), nowIso: store.nowIso(), signConvention: sign || undefined, dateOrder: order || undefined,
+      state: d, today: store.today(), nowIso: store.nowIso(), signConvention: sign || undefined, dateOrder: order || undefined, excludedAsAdjust: true,
       walletMap: wmap, categoryRules: rules, decisions, openAdvances: getReceivables(d, store.today()).items.map((r) => ({ id: r.id, date: r.date, category: r.category, remaining: r.remaining })),
     };
     try { setResult(buildImportPlan(text, opt)); } catch (e) { setErr(e instanceof Error ? e.message : 'Không xử lý được tệp.'); }
@@ -152,7 +152,7 @@ function Plan({ plan, decisions, setDecisions, onRecheck, onImport }: { plan: Im
   const set = (id: string, a: RowDecision['action'] | '', extra?: string) => {
     const next = { ...decisions };
     if (!a) delete next[id];
-    else if (a === 'SKIP' || a === 'INCOME') next[id] = { action: a } as RowDecision;
+    else if (a === 'SKIP' || a === 'INCOME' || a === 'ADJUST') next[id] = { action: a } as RowDecision;
     else if (a === 'EXPENSE') next[id] = { action: 'EXPENSE', jarId: (extra as JarId) || undefined };
     else if (a === 'INCOME_REFUND') next[id] = { action: 'INCOME_REFUND', jarId: (extra as JarId) || undefined };
     else if (a === 'BIZ_PAIR') next[id] = { action: 'BIZ_PAIR', bizWalletId: extra || biz?.id || '' };
