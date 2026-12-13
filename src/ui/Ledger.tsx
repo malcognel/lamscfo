@@ -15,6 +15,7 @@ import { store, useApp, useSummary, useUi } from './ctx';
 import { Empty, Money, Seg, Sheet, downloadText } from './kit';
 import { CatIcon } from './icons';
 import { Scope, dmy, dow, rangeOf, shift } from './period';
+import type { CustomRange } from './period';
 
 const dayNum = (s: string) => String(Number(s.slice(8, 10)));
 const jarName = (t: Transaction) => (t.jarId === 'jar_fixed' ? 'Cố định' : t.jarId === 'jar_guilt' ? 'Hưởng thụ' : t.fundId === 'fund_travel' ? 'Quỹ du lịch' : '');
@@ -106,6 +107,7 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
   const startDay = d.config.monthStartDay;
   const [scope, setScope] = useState<Scope>('MONTH');
   const [anchor, setAnchor] = useState(today);
+  const [custom, setCustom] = useState<CustomRange>({ from: addDays(today, -6), to: today });
   const [walletId, setWalletId] = useState(initialWalletId);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<TxFilter>(emptyFilter());
@@ -117,8 +119,9 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
   const [adjust, setAdjust] = useState(false);
   const [select, setSelect] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const r = rangeOf(scope, anchor, startDay);
-  const atEnd = r.to > today;
+  const r = rangeOf(scope, anchor, startDay, custom);
+  const fixedRange = scope === 'ALL' || scope === 'CUSTOM';
+  const atEnd = fixedRange || r.to > today;
   const wallets = useMemo(() => indexById(d.wallets), [d.wallets]);
   const curWallet = walletId ? wallets.get(walletId) : undefined;
   const strip = useMemo(() => listPeriods(d, today, 12), [d, today]);
@@ -178,16 +181,24 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
         <button className="btn btn-glass btn-icon" aria-label="Thêm tùy chọn" aria-expanded={menu} onClick={() => setMenu(true)}><MoreVertical size={20} strokeWidth={1.75} /></button>
       </div>
 
-      <Seg label="Khoảng thời gian" value={scope} onChange={(s) => { setScope(s); setAnchor(today); setLimit(60); }} options={[['DAY', 'Ngày'], ['MONTH', 'Tháng'], ['YEAR', 'Năm']]} />
+      <Seg label="Khoảng thời gian" value={scope} onChange={(s) => { setScope(s); setAnchor(today); setLimit(60); }} options={[['DAY', 'Ngày'], ['WEEK', 'Tuần'], ['MONTH', 'Tháng'], ['QUARTER', 'Quý'], ['YEAR', 'Năm']]} />
+      <div className="scroll-x" role="group" aria-label="Khoảng đặc biệt">
+        <button className="chip" aria-pressed={scope === 'ALL'} onClick={() => { setScope('ALL'); setLimit(60); }}>Tất cả thời gian</button>
+        <button className="chip" aria-pressed={scope === 'CUSTOM'} onClick={() => { setScope('CUSTOM'); setLimit(60); }}>Tùy chỉnh</button>
+      </div>
+      {scope === 'CUSTOM' && <div className="flex gap-2">
+        <div className="field flex-1"><label htmlFor="cfrom" className="t-cap c-muted">Từ ngày</label><input id="cfrom" type="date" className="input" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })} /></div>
+        <div className="field flex-1"><label htmlFor="cto" className="t-cap c-muted">Đến ngày</label><input id="cto" type="date" className="input" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} /></div>
+      </div>}
       {scope === 'MONTH' && strip.length > 1 && (
         <div className="scroll-x" role="group" aria-label="Chọn kỳ">
           {[...strip].reverse().map((p) => <button key={p.key} className="chip" aria-pressed={r.from === p.start} onClick={() => setAnchor(p.start)}>{p.key.slice(5)}/{p.key.slice(2, 4)}</button>)}
         </div>)}
-      <div className="flex items-center justify-between">
+      {fixedRange ? <div className="t-h3 text-center">{r.label}</div> : <div className="flex items-center justify-between">
         <button className="btn btn-glass btn-icon" aria-label="Kỳ trước" onClick={() => setAnchor(shift(scope, anchor, -1, startDay))}><ChevronLeft size={20} strokeWidth={1.75} /></button>
         <div className="t-h3">{r.label}</div>
         <button className="btn btn-glass btn-icon" aria-label="Kỳ sau" disabled={atEnd} onClick={() => setAnchor(shift(scope, anchor, 1, startDay))}><ChevronRight size={20} strokeWidth={1.75} /></button>
-      </div>
+      </div>}
 
       <section className="card glass-1 flex flex-col gap-2" aria-label="Tóm tắt kỳ">
         <div className="flex items-center justify-between t-small"><span className="c-sec">Số dư đầu</span><Money amount={openBal} /></div>
