@@ -191,7 +191,7 @@ function CumChart({ kind, p, today }: { kind: CumKind; p: { start: string; endEx
   );
 }
 
-function MonthReport({ onCompare }: { onCompare: () => void }) {
+function MonthReport({ onReport }: { onReport: () => void }) {
   const { core } = useApp();
   const d = core.data;
   const today = store.today();
@@ -214,7 +214,7 @@ function MonthReport({ onCompare }: { onCompare: () => void }) {
   }, [d, today, startDay]);
   return (
     <>
-      <SecHead title="Báo cáo tháng này" action="Xem báo cáo" onAction={onCompare} />
+      <SecHead title="Báo cáo tháng này" action="Xem báo cáo" onAction={onReport} />
       <section className="mlc pd" aria-label="Báo cáo tháng này">
         {slide === 0 ? (
           <>
@@ -297,7 +297,7 @@ function Recent({ onEdit, goLedger }: { onEdit: (t: Transaction) => void; goLedg
   );
 }
 
-export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'wallets' | 'cfo' | 'settings' | 'recurring') => void; onEdit: (t: Transaction) => void; goLedger: (walletId?: string, search?: boolean) => void; onCompare: () => void }) {
+export function Overview({ goto, onEdit, goLedger, onReport }: { goto: (t: 'wallets' | 'cfo' | 'settings' | 'recurring') => void; onEdit: (t: Transaction) => void; goLedger: (walletId?: string, search?: boolean) => void; onReport: () => void }) {
   const { core } = useApp();
   const sum = useSummary();
   const { privacy, togglePrivacy } = useUi();
@@ -324,8 +324,8 @@ export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'wal
       <BillBanner open={() => goto('recurring')} />
       <Wallets onPick={(id) => goLedger(id)} onManage={() => goto('wallets')} />
       <CfoCard goSetup={() => goto('cfo')} />
-      <MonthReport onCompare={onCompare} />
-      <TopSpending onMore={onCompare} />
+      <MonthReport onReport={onReport} />
+      <TopSpending onMore={onReport} />
       <Recent onEdit={onEdit} goLedger={() => goLedger()} />
       {bell && <BellSheet notices={notices} onClose={() => setBell(false)} />}
     </div>
