@@ -52,7 +52,7 @@ export function buildBatch(core: Core, max: number = PUSH_MAX): Batch {
   return { push, items };
 }
 
-const OPTIONAL_TEXT = new Set(['toWalletId', 'jarId', 'fundId', 'tripId', 'settlesId', 'recurringRuleId', 'importBatchId', 'goalStartDate', 'endDate', 'endMonth']);
+const OPTIONAL_TEXT = new Set(['toWalletId', 'jarId', 'fundId', 'tripId', 'settlesId', 'recurringRuleId', 'importBatchId', 'goalStartDate', 'endDate', 'endMonth', 'tags', 'withWho']);
 
 /** Bản ghi từ server: null/'' của trường tùy chọn → bỏ; bỏ serverSeq. */
 export function normalizePulled(entity: EntityName, raw: Record<string, unknown>): WireRecord {
@@ -65,6 +65,7 @@ export function normalizePulled(entity: EntityName, raw: Record<string, unknown>
   if (entity === 'Transactions') {
     o.syncStatus = 'SYNCED';
     if (o.isRecurring === false) delete o.isRecurring;
+    if (o.excludeFromReport === false) delete o.excludeFromReport;
   }
   return o as WireRecord;
 }

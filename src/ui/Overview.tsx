@@ -128,7 +128,7 @@ function MonthReport({ onCompare }: { onCompare: () => void }) {
   const pie = useMemo(() => {
     const m = new Map<string, number>();
     for (const t of live(d.transactions)) {
-      if (t.type !== 'EXPENSE' || t.source === 'ADJUSTMENT' || t.date < p.start || t.date >= p.endExclusive) continue;
+      if (t.type !== 'EXPENSE' || t.source === 'ADJUSTMENT' || t.excludeFromReport || t.date < p.start || t.date >= p.endExclusive) continue;
       if (!isPersonalWallet(wallets.get(t.walletId))) continue;
       m.set(t.category, (m.get(t.category) ?? 0) + t.amount);
     }

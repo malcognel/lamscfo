@@ -24,7 +24,7 @@ var LIM = {
 
 // ---------- Schema (đúng K4 Phụ lục A; đọc/ghi cột theo TÊN tiêu đề) ----------
 var SCHEMA = {
-  Transactions: ['id','date','type','amount','category','walletId','toWalletId','jarId','fundId','tripId','settlesId','recurringRuleId','isRecurring','note','source','importBatchId','createdAt','updatedAt','isDeleted','serverSeq'],
+  Transactions: ['id','date','type','amount','category','walletId','toWalletId','jarId','fundId','tripId','settlesId','recurringRuleId','isRecurring','note','source','importBatchId','createdAt','updatedAt','isDeleted','serverSeq','excludeFromReport','tags','withWho'],
   Wallets: ['id','name','type','openingBalance','includeInNetWorth','isArchived','sortOrder','updatedAt','isDeleted','serverSeq'],
   Jars: ['id','jarId','effectiveFrom','name','monthlyLimit','updatedAt','isDeleted','serverSeq'],
   Funds: ['id','name','openingBalance','goalAmount','goalStartDate','monthlyContribution','locked','updatedAt','isDeleted','serverSeq'],
@@ -38,7 +38,7 @@ var SCHEMA = {
 };
 // Thứ tự xử lý khi đẩy lô: danh mục/cấu hình trước, giao dịch sau.
 var ENTITY_ORDER = ['Config','Wallets','Jars','Funds','Trips','Recurring','COGS','Business_Plans','CFO_Memory','Transactions','FundMoves'];
-var BOOL_COLS = {isRecurring:1,includeInNetWorth:1,isArchived:1,isDeleted:1,locked:1,active:1,isActive:1};
+var BOOL_COLS = {excludeFromReport:1,isRecurring:1,includeInNetWorth:1,isArchived:1,isDeleted:1,locked:1,active:1,isActive:1};
 var MONEY_COLS = {amount:1,openingBalance:1,monthlyLimit:1,goalAmount:1,monthlyContribution:1,budget:1,sellingPrice:1,materialCost:1,packagingCost:1,fixedMonthlyCost:1};
 var INT_COLS = {sortOrder:1,dayOfMonth:1,interval:1,remindDays:1,serverSeq:1};
 var PCT_COLS = {platformFeePercent:1};
@@ -240,7 +240,7 @@ function checkShape_(name, rec) {
     if (v === undefined || v === null || v === '') return;
     if (t === 'text') {
       if (!isStr_(v)) rej_('VALIDATION_FAILED', c + ' phải là chuỗi.');
-      var max = c === 'note' ? LIM.NOTE : c === 'summary' ? LIM.SUMMARY : c === 'content' ? LIM.CONTENT : c === 'bullet' ? LIM.BULLET : LIM.CELL;
+      var max = c === 'note' ? LIM.NOTE : c === 'tags' ? 120 : c === 'withWho' ? 80 : c === 'summary' ? LIM.SUMMARY : c === 'content' ? LIM.CONTENT : c === 'bullet' ? LIM.BULLET : LIM.CELL;
       if (v.length > max) rej_('PAYLOAD_TOO_LARGE', c + ' vượt ' + max + ' ký tự.');
     } else if (t === 'bool') {
       if (typeof v !== 'boolean') rej_('VALIDATION_FAILED', c + ' phải là true/false.');
@@ -830,6 +830,13 @@ function runSmokeTest() {
   r = C('SYNC_ALL', { cursor: 0, pullLimit: 200 });
   var back = r.ok ? r.data.pull.Transactions.filter(function (t) { return t.id === id; })[0] : null;
   check('Kéo về: note nguyên văn "=1+1", amount số nguyên', !!back && back.note === '=1+1' && back.amount === 55000, JSON.stringify(back));
+  r = C('SYNC_ALL', { push: { Transactions: [Object.assign({}, tx, { id: id + 't', tags: 'cafe,congtac', withWho: 'Bạn A', excludeFromReport: true, updatedAt: now })] } });
+  check('Giao dịch có nhãn/Với/không tính báo cáo -> accepted', r.ok && r.data.accepted.length === 1 && r.data.rejected.length === 0, JSON.stringify(r.data && r.data.rejected));
+  r = C('SYNC_ALL', { cursor: 0, pullLimit: 200 });
+  var tb = r.ok ? r.data.pull.Transactions.filter(function (t) { return t.id === id + 't'; })[0] : null;
+  check('Kéo về: tags/withWho nguyên văn, excludeFromReport=true', !!tb && tb.tags === 'cafe,congtac' && tb.withWho === 'Bạn A' && tb.excludeFromReport === true, JSON.stringify(tb));
+  r = C('SYNC_ALL', { push: { Transactions: [Object.assign({}, tx, { id: id + 'u', tags: new Array(130).join('x') })] } });
+  check('tags quá 120 ký tự -> bị từ chối', r.ok && r.data.rejected.length === 1, JSON.stringify(r.data));
   r = C('SYNC_ALL', { push: { Transactions: [{ id: id + 'e', date: today, type: 'EXPENSE', amount: 1000, walletId: 'w_test', fundId: 'fund_emergency', source: 'MANUAL', createdAt: now, updatedAt: now, isDeleted: false }] } });
   check('EXPENSE từ fund_emergency -> FORBIDDEN_EMERGENCY', r.ok && r.data.rejected.length === 1 && r.data.rejected[0].code === 'FORBIDDEN_EMERGENCY', JSON.stringify(r.data && r.data.rejected));
   r = C('SYNC_ALL', { push: { FundMoves: [{ id: id + 'f', date: today, fundId: 'fund_emergency', direction: 'OUT', amount: 1000, walletId: 'w_test', source: 'MANUAL', updatedAt: now, isDeleted: false }] } });

@@ -16,6 +16,7 @@ import { Empty, Money, Seg, Sheet, downloadText } from './kit';
 import { CatIcon } from './icons';
 import { Scope, dmy, dow, rangeOf, shift } from './period';
 import type { CustomRange } from './period';
+import { allTags, tagsOf } from '../utils/tags';
 
 const dayNum = (s: string) => String(Number(s.slice(8, 10)));
 const jarName = (t: Transaction) => (t.jarId === 'jar_fixed' ? 'Cố định' : t.jarId === 'jar_guilt' ? 'Hưởng thụ' : t.fundId === 'fund_travel' ? 'Quỹ du lịch' : '');
@@ -69,12 +70,12 @@ function AdjustSheet({ walletId, onClose }: { walletId: string; onClose: () => v
   );
 }
 
-function FilterSheet({ value, cats, onApply, onClose }: { value: TxFilter; cats: string[]; onApply: (f: TxFilter) => void; onClose: () => void }) {
+function FilterSheet({ value, cats, tagList, onApply, onClose }: { value: TxFilter; cats: string[]; tagList: string[]; onApply: (f: TxFilter) => void; onClose: () => void }) {
   const [f, setF] = useState<TxFilter>(value);
   const [min, setMin] = useState(value.min !== undefined ? String(value.min) : '');
   const [max, setMax] = useState(value.max !== undefined ? String(value.max) : '');
   const amt = (v: string): number | undefined => { const p = parseVndAmount(v.trim()); return p.kind === 'OK' ? p.amount : undefined; };
-  const toggle = <K extends 'cats' | 'types'>(k: K, v: TxFilter[K][number]) => setF((x) => { const arr = x[k] as string[]; return { ...x, [k]: arr.includes(v as string) ? arr.filter((y) => y !== v) : [...arr, v as string] } as TxFilter; });
+  const toggle = <K extends 'cats' | 'types' | 'tags'>(k: K, v: TxFilter[K][number]) => setF((x) => { const arr = x[k] as string[]; return { ...x, [k]: arr.includes(v as string) ? arr.filter((y) => y !== v) : [...arr, v as string] } as TxFilter; });
   const apply = () => onApply({ ...f, min: amt(min), max: amt(max), from: f.from || undefined, to: f.to || undefined });
   const TYPES: Array<[TxFilter['types'][number], string]> = [['EXPENSE', 'Chi'], ['INCOME', 'Thu'], ['TRANSFER', 'Chuyển ví'], ['ADVANCE', 'Cho mượn']];
   return (
@@ -92,6 +93,10 @@ function FilterSheet({ value, cats, onApply, onClose }: { value: TxFilter; cats:
         <div className="scroll-x" role="group" aria-label="Loại giao dịch">{TYPES.map(([v, l]) => <button key={v} className="chip" aria-pressed={f.types.includes(v)} onClick={() => toggle('types', v)}>{l}</button>)}</div>
         <div className="t-cap c-muted">Nhóm</div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Nhóm">{cats.map((c) => <button key={c} className="chip" aria-pressed={f.cats.includes(c)} onClick={() => toggle('cats', c)}>{c}</button>)}</div>
+        {tagList.length > 0 && <><div className="t-cap c-muted">Nhãn</div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Nhãn">{tagList.map((g) => <button key={g} className="chip" aria-pressed={f.tags.includes(g)} onClick={() => toggle('tags', g)}>#{g}</button>)}</div></>}
+        <div className="field"><label htmlFor="fwho" className="t-cap c-muted">Với</label><input id="fwho" className="input" placeholder="Tên người cùng chi" value={f.who} onChange={(e) => setF({ ...f, who: e.target.value })} /></div>
+        <div className="scroll-x"><button className="chip" aria-pressed={!!f.noReport} onClick={() => setF({ ...f, noReport: !f.noReport })}>Chỉ khoản không tính báo cáo</button></div>
         <p className="t-cap c-muted m-0">Nếu chọn khoảng ngày, bộ lọc xét trên mọi thời gian thay vì chỉ kỳ đang xem.</p>
         <div className="flex gap-2"><button className="btn btn-glass flex-1" onClick={() => onApply(emptyFilter())}>Xóa lọc</button><button className="btn flex-1" onClick={apply}>Áp dụng</button></div>
       </div>
@@ -130,7 +135,7 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
     if (!walletId) return getRangeReport(d, r.from, r.to);
     let income = 0; let refunds = 0; let gross = 0;
     for (const t of live(d.transactions)) {
-      if (t.walletId !== walletId || t.date < r.from || t.date >= r.to || t.source === 'ADJUSTMENT') continue;
+      if (t.walletId !== walletId || t.date < r.from || t.date >= r.to || t.source === 'ADJUSTMENT' || t.excludeFromReport) continue;
       if (t.type === 'INCOME') { if (isRefund(t)) refunds += t.amount; else income += t.amount; } else if (t.type === 'EXPENSE') gross += t.amount;
     }
     return { income, refunds, expenseGross: gross, netExpense: gross - refunds, adjustmentsNet: 0 };
@@ -141,12 +146,13 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
   const closeBal = walletId ? getWalletBalance(d, walletId, endAsOf) : getNetWorth(d, endAsOf);
 
   const txs = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const search = { ...emptyFilter(), text: q };
     const customRange = !!(filter.from || filter.to);
-    return live(d.transactions).filter((t) => (customRange || (t.date >= r.from && t.date < r.to)) && matchesFilter(t, filter) && (!walletId || t.walletId === walletId || t.toWalletId === walletId) && (!needle || t.category.toLowerCase().includes(needle) || t.note.toLowerCase().includes(needle)))
+    return live(d.transactions).filter((t) => (customRange || (t.date >= r.from && t.date < r.to)) && matchesFilter(t, filter) && (!walletId || t.walletId === walletId || t.toWalletId === walletId) && matchesFilter(t, search))
       .sort((a, b) => (a.date === b.date ? (a.createdAt < b.createdAt ? 1 : -1) : a.date < b.date ? 1 : -1));
   }, [d.transactions, r.from, r.to, q, walletId, filter]);
   const fTotals = useMemo(() => totalsOf(txs.filter((t) => t.source !== 'ADJUSTMENT')), [txs]);
+  const tagList = useMemo(() => allTags(d.transactions), [d.transactions]);
   const catNames = useMemo(() => [...new Set(live(d.transactions).filter((t) => t.source !== 'ADJUSTMENT' && (t.type === 'EXPENSE' || t.type === 'INCOME')).map((t) => t.category))].sort((a, b) => a.localeCompare(b, 'vi')), [d.transactions]);
   const shown = txs.slice(0, limit);
   const groups = useMemo(() => {
@@ -209,7 +215,7 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
       </section>
 
       <div className="field"><label htmlFor="q" className="sr">Tìm theo danh mục hoặc ghi chú</label>
-        <div className="flex items-center gap-2"><div style={{ position: 'relative' }} className="flex-1"><Search size={18} strokeWidth={1.75} style={{ position: 'absolute', left: 16, top: 17 }} aria-hidden="true" /><input id="q" className="input" style={{ paddingLeft: 44 }} placeholder="Tìm danh mục hoặc ghi chú" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="flex items-center gap-2"><div style={{ position: 'relative' }} className="flex-1"><Search size={18} strokeWidth={1.75} style={{ position: 'absolute', left: 16, top: 17 }} aria-hidden="true" /><input id="q" className="input" style={{ paddingLeft: 44 }} placeholder="Tìm nhóm, ghi chú, #nhãn" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <button className="btn btn-glass btn-icon" aria-label="Bộ lọc nâng cao" aria-pressed={filtering} onClick={() => setFilterOpen(true)}><SlidersHorizontal size={20} strokeWidth={1.75} /></button></div></div>
       {filtering && <section className="card glass-1 flex items-center gap-3" aria-label="Kết quả lọc"><div className="flex-1 t-small"><div style={{ fontWeight: 600 }}>{fTotals.count} giao dịch khớp bộ lọc</div><div className="c-sec">Thu <Money amount={fTotals.income} sign="income" /> · Chi <Money amount={fTotals.expense} sign="expense" /></div></div><button className="btn btn-glass btn-sm" onClick={() => setFilter(emptyFilter())}>Xóa lọc</button></section>}
 
@@ -219,7 +225,7 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
         <div className="card glass-1" style={{ padding: '8px 16px' }}>
           {groups.map((g) => {
             const dayNet = g.items.reduce((s, t) => {
-              if (t.source === 'ADJUSTMENT' || !isPersonalWallet(wallets.get(t.walletId))) return s;
+              if (t.source === 'ADJUSTMENT' || t.excludeFromReport || !isPersonalWallet(wallets.get(t.walletId))) return s;
               return s + (t.type === 'INCOME' ? t.amount : t.type === 'EXPENSE' ? -t.amount : 0);
             }, 0);
             return (
@@ -236,7 +242,7 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
                       <div className="ico"><CatIcon category={t.category} type={t.type} /></div>
                       <div className="flex-1 min-w-0">
                         <div className="truncate" style={{ fontWeight: 600 }}>{t.category}{t.syncStatus === 'PENDING' && <span className="dot-pending ml-2" role="img" aria-label="Chờ đồng bộ" />}{t.syncStatus === 'FAILED' && <span className="dot-failed ml-2" role="img" aria-label="Đồng bộ lỗi" />}</div>
-                        <div className="t-cap c-muted truncate">{[wallets.get(t.walletId)?.name, t.toWalletId ? `→ ${wallets.get(t.toWalletId)?.name}` : '', jarName(t), t.note].filter(Boolean).join(' · ')}</div>
+                        <div className="t-cap c-muted truncate">{[wallets.get(t.walletId)?.name, t.toWalletId ? `→ ${wallets.get(t.toWalletId)?.name}` : '', jarName(t), t.note, t.withWho ? `với ${t.withWho}` : '', tagsOf(t).map((g) => `#${g}`).join(' '), t.excludeFromReport ? 'không tính báo cáo' : ''].filter(Boolean).join(' · ')}</div>
                       </div>
                       <Money amount={t.amount} sign={t.source === 'ADJUSTMENT' ? 'none' : t.type === 'INCOME' ? 'income' : t.type === 'EXPENSE' ? 'expense' : 'none'} className={t.type === 'TRANSFER' || t.type === 'ADVANCE' || t.source === 'ADJUSTMENT' ? 'c-sec' : ''} />
                     </button>))}
@@ -247,7 +253,7 @@ export function Ledger({ onEdit, initialWalletId = '' }: { onEdit: (t: Transacti
         </div>)}
 
       {picker && <WalletPicker value={walletId} onPick={(id) => { setWalletId(id); }} onClose={() => setPicker(false)} />}
-      {filterOpen && <FilterSheet value={filter} cats={catNames} onApply={(f) => { setFilter(f); setLimit(60); setFilterOpen(false); }} onClose={() => setFilterOpen(false)} />}
+      {filterOpen && <FilterSheet value={filter} cats={catNames} tagList={tagList} onApply={(f) => { setFilter(f); setLimit(60); setFilterOpen(false); }} onClose={() => setFilterOpen(false)} />}
       {adjust && walletId && <AdjustSheet walletId={walletId} onClose={() => setAdjust(false)} />}
       {menu && (
         <Sheet title="Tùy chọn" onClose={() => setMenu(false)}>

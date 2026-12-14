@@ -33,6 +33,10 @@ export interface Transaction {
   recurringRuleId?: string;
   isRecurring?: boolean;
   note: string; // ≤ 200 ký tự, không gửi sang CFO AI
+  /** Không tính vào báo cáo Thu/Chi (số dư ví, hũ, quỹ, chuyến vẫn tính). Chỉ có khi true. */
+  excludeFromReport?: boolean;
+  tags?: string; // nhãn, 'a,b,c' (utils/tags.ts), không gửi sang CFO AI
+  withWho?: string; // "Với": người cùng chi, ≤ 80 ký tự, không gửi sang CFO AI
   source: TxSource;
   importBatchId?: string;
   syncStatus: 'SYNCED' | 'PENDING' | 'FAILED';

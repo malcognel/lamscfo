@@ -49,12 +49,13 @@ export interface RangeReport {
   adjustmentsNet: number;
 }
 
-export function getRangeReport(state: LedgerState, from: string, toExclusive: string): RangeReport {
+/** Giao dịch có cờ excludeFromReport bị bỏ khỏi Thu/Chi (số dư vẫn tính). `includeExcluded` chỉ dành cho kiểm tra bất biến I2. */
+export function getRangeReport(state: LedgerState, from: string, toExclusive: string, opts: { includeExcluded?: boolean } = {}): RangeReport {
   const wallets = indexById(state.wallets);
   const r: RangeReport = { income: 0, refunds: 0, expenseGross: 0, netExpense: 0, adjustmentsNet: 0 };
   for (const t of state.transactions) {
     if (t.isDeleted || t.date < from || t.date >= toExclusive) continue;
-    if (!isPersonalWallet(wallets.get(t.walletId))) continue;
+    if (!isPersonalWallet(wallets.get(t.walletId)) || (t.excludeFromReport && !opts.includeExcluded)) continue;
     if (t.source === 'ADJUSTMENT') {
       if (t.type === 'INCOME') r.adjustmentsNet += t.amount;
       else if (t.type === 'EXPENSE') r.adjustmentsNet -= t.amount;
@@ -331,7 +332,7 @@ export function checkInvariants(state: LedgerState, today: string): InvariantVio
   if (sumBal !== expect1) out.push({ code: 'I1', message: `Tổng số dư ví ${sumBal} ≠ ${expect1}` });
 
   // I2 — đường tính độc lập qua báo cáo Thu/Chi + TRANSFER + ADVANCE
-  const rep = getRangeReport(state, '0000-01-01', '9999-12-31');
+  const rep = getRangeReport(state, '0000-01-01', '9999-12-31', { includeExcluded: true });
   let delta = rep.income - rep.netExpense + rep.adjustmentsNet;
   for (const t of valid) {
     const from = isPersonalWallet(wallets.get(t.walletId));

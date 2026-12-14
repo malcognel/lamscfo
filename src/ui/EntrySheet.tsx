@@ -1,10 +1,11 @@
 // FAB: nhập tay ≤ 4 chạm + AI Quick-Add (thẻ xem trước, bấm Xác nhận mới ghi). Gatekeeper chỉ cảnh báo, không từ chối ghi sổ.
 import { useEffect, useMemo, useState } from 'react';
-import { Delete, Mic, MicOff, Search, Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
+import { ChevronDown, Delete, Mic, MicOff, Search, Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
 import type { JarId, Transaction, TxType } from '../types/finance';
 import { FUND_NAMES, newId } from '../app/model';
 import { inferJar, pickerCategories } from '../app/categories';
 import { evalAmountExpr, frequentAmounts } from '../utils/amountExpr';
+import { allTags, cleanWith, formatTags, MAX_TAGS, MAX_WITH_LEN, parseTags } from '../utils/tags';
 import { restoreTransaction, saveTransaction, softDeleteTransaction } from '../app/mutations';
 import { appendSpoken, useSpeech } from './speech';
 import { commitDrafts, patchDraft, processQuickAdd, requestQuickAdd } from '../app/quickAdd';
@@ -82,8 +83,15 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
   const [travel, setTravel] = useState(editing?.fundId === 'fund_travel');
   const [date, setDate] = useState(editing?.date ?? today);
   const [note, setNote] = useState(editing?.note ?? initialNote);
+  const [tagText, setTagText] = useState(editing?.tags ? parseTags(editing.tags).map((g) => `#${g}`).join(' ') : '');
+  const [withWho, setWithWho] = useState(editing?.withWho ?? '');
+  const [excl, setExcl] = useState(!!editing?.excludeFromReport);
+  const [more, setMore] = useState(!!(editing?.tags || editing?.withWho || editing?.excludeFromReport));
   const [errors, setErrors] = useState<string[]>([]);
   const [gk, setGk] = useState<GatekeeperResult | null>(null);
+  const knownTags = useMemo(() => allTags(d.transactions).slice(0, 12), [d.transactions]);
+  const curTags = parseTags(tagText);
+  const toggleTag = (g: string) => setTagText((curTags.includes(g) ? curTags.filter((x) => x !== g) : [...curTags, g]).map((x) => `#${x}`).join(' '));
 
   const isExpr = /[+×÷*/]|(^|[^\s])\s*-\s*\S|\d\s*x\s*\d/i.test(amountText.trim().replace(/^-/, ''));
   const parsed = amountText.trim() === '' ? null : isExpr ? evalAmountExpr(amountText) : parseVndAmount(amountText);
@@ -104,7 +112,8 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
     walletId, toWalletId: type === 'TRANSFER' ? toWalletId || undefined : undefined,
     jarId, fundId: type === 'EXPENSE' && travel && !isBiz ? 'fund_travel' : undefined,
     tripId: type === 'EXPENSE' && travel ? editing?.tripId ?? d.trips.filter((t) => !t.isDeleted && t.status !== 'DONE').sort((a, b) => (a.startDate < b.startDate ? -1 : 1))[0]?.id : undefined,
-    note: note.trim().slice(0, 200), source: editing?.source ?? 'MANUAL', importBatchId: editing?.importBatchId, settlesId: editing?.settlesId,
+    note: note.trim().slice(0, 200), source: editing?.source ?? 'MANUAL',
+    ...(excl ? { excludeFromReport: true } : {}), ...(formatTags(curTags) ? { tags: formatTags(curTags) } : {}), ...(cleanWith(withWho) ? { withWho: cleanWith(withWho) } : {}), importBatchId: editing?.importBatchId, settlesId: editing?.settlesId,
     syncStatus: 'PENDING', createdAt: editing?.createdAt ?? store.nowIso(), updatedAt: store.nowIso(), isDeleted: false,
   });
 
@@ -177,6 +186,17 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
         <div className="field"><label htmlFor="dt">Ngày</label><input id="dt" type="date" className="input" max={today} value={date} onChange={(e) => setDate(e.target.value)} /></div>
         <div className="field"><label htmlFor="nt">Ghi chú</label><input id="nt" className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Tùy chọn" /></div>
       </div>
+      <button type="button" className="chip self-start" aria-expanded={more} onClick={() => setMore(!more)}><ChevronDown size={16} strokeWidth={1.75} style={{ transform: more ? 'rotate(180deg)' : undefined }} />Thêm chi tiết</button>
+      {more && (
+        <div className="flex flex-col gap-3">
+          <div className="field"><label htmlFor="tg">Nhãn (#)</label><input id="tg" className="input" autoComplete="off" placeholder={`#sinhnhat #congtac (tối đa ${MAX_TAGS})`} value={tagText} onChange={(e) => setTagText(e.target.value)} />
+            {knownTags.length > 0 && <div className="scroll-x" role="group" aria-label="Nhãn đã dùng">{knownTags.map((g) => <button key={g} type="button" className="chip" aria-pressed={curTags.includes(g)} onClick={() => toggleTag(g)}>#{g}</button>)}</div>}
+          </div>
+          <div className="field"><label htmlFor="wh">Với</label><input id="wh" className="input" autoComplete="off" maxLength={MAX_WITH_LEN} placeholder="Chi cùng ai (tùy chọn)" value={withWho} onChange={(e) => setWithWho(e.target.value)} /></div>
+          <div className="field"><div className="scroll-x"><button type="button" className="chip" aria-pressed={excl} onClick={() => setExcl(!excl)}>Không tính vào báo cáo</button></div>
+            {excl && <div className="t-cap c-sec">Số dư ví, hũ và quỹ vẫn tính khoản này. Chỉ báo cáo Thu/Chi, biểu đồ và so sánh bỏ qua.</div>}</div>
+        </div>
+      )}
       {errors.length > 0 && <div role="alert" className="err-text">{errors.map((e) => <div key={e}>{e}</div>)}</div>}
       {gk ? (
         <>

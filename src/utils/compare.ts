@@ -50,7 +50,7 @@ export function buildComparison(state: LedgerState, today: string, opt: { maxMon
     for (const t of live(state.transactions)) {
       if (t.date < p.start || t.date >= p.endExclusive) continue;
       txCount++;
-      if (t.type !== 'EXPENSE' || t.source === 'ADJUSTMENT' || !isPersonalWallet(wallets.get(t.walletId))) continue;
+      if (t.type !== 'EXPENSE' || t.source === 'ADJUSTMENT' || t.excludeFromReport || !isPersonalWallet(wallets.get(t.walletId))) continue;
       byCategory[t.category] = (byCategory[t.category] ?? 0) + t.amount;
       if (t.fundId === 'fund_travel') travel += t.amount;
     }
