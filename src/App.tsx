@@ -14,10 +14,13 @@ import { Settings } from './ui/Settings';
 import { ImportScreen } from './ui/ImportScreen';
 import { Categories } from './ui/Categories';
 import { Recurring, runRecurring, useBillAlerts } from './ui/Recurring';
+import { PairPrompt } from './ui/Pairing';
 
 type Tab = 'overview' | 'ledger' | 'budget' | 'cfo' | 'account';
 type Sub = 'main' | 'setup' | 'import' | 'categories' | 'recurring';
 const NAV: Array<[Tab, string, typeof BookOpen]> = [['overview', 'Tổng quan', LayoutGrid], ['ledger', 'Sổ', BookOpen], ['budget', 'Ngân sách', PiggyBank], ['cfo', 'CFO', MessagesSquare], ['account', 'Tài khoản', UserRound]];
+
+const SYNC_POLL_MS = 60_000;
 
 function useSyncTriggers(): void {
   useEffect(() => {
@@ -30,7 +33,9 @@ function useSyncTriggers(): void {
     const on = () => { store.setSync('IDLE'); runner.requestSoon(300); };
     const off = () => store.setSync('OFFLINE', 'Đang offline. Dữ liệu vẫn lưu trên máy.');
     document.addEventListener('visibilitychange', vis); window.addEventListener('online', on); window.addEventListener('offline', off);
-    return () => { unsub(); document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+    // Đang mở app thì cứ mỗi phút hỏi Google một lần: sổ ghi ở máy khác tự hiện ra, không cần bấm Đồng bộ.
+    const poll = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine !== false) runner.requestSoon(300); }, SYNC_POLL_MS);
+    return () => { clearInterval(poll); unsub(); document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
 }
 
@@ -94,6 +99,7 @@ function Shell() {
       <nav className="nav glass-3" aria-label="Điều hướng chính">
         {NAV.map(([t, label, Icon]) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}><Icon size={22} strokeWidth={1.75} />{label}</button>)}
       </nav>
+      <PairPrompt />
       <ToastHost />
     </>
   );
