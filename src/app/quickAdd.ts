@@ -110,10 +110,11 @@ export function buildQuickAddContext(state: LedgerState): { wallets: Array<{ nam
 export const prepareQuickAddText = (text: string): string => scrubPII(text.replace(/[\u0000-\u001f]+/g, ' ').trim()).slice(0, MAX_QA_CHARS);
 
 export interface QuickAddData { model: string; parsed: unknown }
-export async function requestQuickAdd(settings: Pick<Settings, 'webAppUrl' | 'appSecret'>, state: LedgerState, text: string, fetchImpl?: typeof fetch): Promise<ApiResult<AiParsed>> {
+export async function requestQuickAdd(settings: Pick<Settings, 'webAppUrl' | 'appSecret'>, state: LedgerState, text: string, fetchImpl?: typeof fetch, image?: { mediaType: 'image/jpeg'; data: string }): Promise<ApiResult<AiParsed>> {
   const userText = prepareQuickAddText(text);
-  if (!userText) return { ok: false, error: { code: 'EMPTY', message: 'Chưa nhập nội dung.', retryable: false } };
-  const res = await callApi<QuickAddData>(settings, 'CALL_CLAUDE', { task: 'QUICK_ADD', userText, context: buildQuickAddContext(state) }, { fetchImpl, timeoutMs: 25_000 });
+  if (!userText && !image) return { ok: false, error: { code: 'EMPTY', message: 'Chưa nhập nội dung.', retryable: false } };
+  const payload = { task: 'QUICK_ADD', userText, context: buildQuickAddContext(state), ...(image ? { image: { mediaType: image.mediaType, data: image.data } } : {}) };
+  const res = await callApi<QuickAddData>(settings, 'CALL_CLAUDE', payload, { fetchImpl, timeoutMs: image ? 45_000 : 25_000 });
   if (!res.ok) return res;
   const parsed = validateAiOutput(res.data.parsed);
   return parsed ? { ok: true, data: parsed } : { ok: false, error: { code: 'AI_BAD_OUTPUT', message: 'AI trả kết quả không đọc được. Hãy nhập tay.', retryable: false } };

@@ -1,6 +1,6 @@
 // FAB: nhập tay ≤ 4 chạm + AI Quick-Add (thẻ xem trước, bấm Xác nhận mới ghi). Gatekeeper chỉ cảnh báo, không từ chối ghi sổ.
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Delete, Mic, MicOff, Search, Sparkles, Trash2, TriangleAlert, WifiOff } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, ChevronDown, Delete, ImagePlus, Mic, MicOff, Search, Sparkles, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react';
 import type { JarId, Transaction, TxType } from '../types/finance';
 import { FUND_NAMES, newId } from '../app/model';
 import { inferJar, pickerCategories } from '../app/categories';
@@ -9,6 +9,8 @@ import { allTags, cleanWith, formatTags, MAX_TAGS, MAX_WITH_LEN, parseTags } fro
 import { restoreTransaction, saveTransaction, softDeleteTransaction } from '../app/mutations';
 import { appendSpoken, useSpeech } from './speech';
 import { commitDrafts, patchDraft, processQuickAdd, requestQuickAdd } from '../app/quickAdd';
+import { ImageError, prepareImage } from '../app/image';
+import type { PreparedImage } from '../app/image';
 import type { Answer, Draft, QuickAddResult } from '../app/quickAdd';
 import { evaluateGatekeeper, resolveJarForCategory } from '../utils/accountingEngine';
 import type { GatekeeperResult } from '../utils/accountingEngine';
@@ -223,6 +225,19 @@ function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text:
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
   const [patches, setPatches] = useState<Record<number, Partial<Transaction>>>({});
   const speech = useSpeech((t) => setText((prev) => appendSpoken(prev, t)));
+  const [img, setImg] = useState<PreparedImage | null>(null);
+  const [imgBusy, setImgBusy] = useState(false);
+  const imgRef = useRef<PreparedImage | null>(null);
+  const cam = useRef<HTMLInputElement>(null); const pick = useRef<HTMLInputElement>(null);
+  const dropImg = () => { if (imgRef.current) URL.revokeObjectURL(imgRef.current.previewUrl); imgRef.current = null; setImg(null); };
+  useEffect(() => () => { if (imgRef.current) URL.revokeObjectURL(imgRef.current.previewUrl); }, []);
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setErr(''); setImgBusy(true);
+    try { const p = await prepareImage(f); dropImg(); imgRef.current = p; setImg(p); setRaw(null); }
+    catch (e) { setErr(e instanceof ImageError ? e.message : 'Không xử lý được ảnh.'); }
+    finally { setImgBusy(false); }
+  };
   const today = store.today();
   const online = typeof navigator === 'undefined' || navigator.onLine;
   const ready = isConfigured(settings) && online;
@@ -235,8 +250,8 @@ function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text:
 
   const analyze = async () => {
     setBusy(true); setErr(''); setRaw(null); setAnswers({}); setPatches({});
-    const res = await requestQuickAdd(settings, core.data, text);
-    setBusy(false);
+    const res = await requestQuickAdd(settings, core.data, text, undefined, img ?? undefined);
+    setBusy(false); dropImg();   // ảnh chỉ sống trong bộ nhớ đến lúc gửi xong
     if (!res.ok) { setErr(res.error.message); return; }
     setRaw(res.data);
   };
@@ -260,6 +275,19 @@ function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text:
           <div className="t-cap c-muted">{text.length}/300</div>
         </div>
         {speech.error && <div className="err-text" role="alert">{speech.error}</div>}
+        <div className="flex items-center gap-2">
+          <button className="btn btn-glass btn-sm" type="button" disabled={imgBusy} onClick={() => cam.current?.click()}><Camera size={16} strokeWidth={1.75} />Chụp ảnh</button>
+          <button className="btn btn-glass btn-sm" type="button" disabled={imgBusy} onClick={() => pick.current?.click()}><ImagePlus size={16} strokeWidth={1.75} />Tải ảnh lên</button>
+          {imgBusy && <span className="t-cap c-muted" role="status">Đang thu nhỏ ảnh…</span>}
+          <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={pick} type="file" accept="image/*" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+        </div>
+        {img && (
+          <div className="card-sm glass-1 flex items-start gap-3 fade-in">
+            <img src={img.previewUrl} alt="Ảnh sẽ gửi cho AI đọc" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 12, flex: 'none' }} />
+            <div className="flex-1 min-w-0 t-cap c-sec">Hóa đơn, biên lai hoặc ảnh chuyển khoản. Ảnh được thu nhỏ trên máy rồi gửi sang AI để đọc, không lưu ở đâu. Hãy che số thẻ, số tài khoản và tên người trước khi chụp. Bạn xem lại kết quả rồi mới ghi sổ.</div>
+            <button className="btn btn-glass btn-icon" type="button" aria-label="Bỏ ảnh" onClick={dropImg}><X size={18} strokeWidth={1.75} /></button>
+          </div>)}
         {speech.supported && <div className="t-cap c-muted">Trình duyệt gửi âm thanh cho nhà cung cấp (Google hoặc Apple) để đổi thành chữ. App chỉ nhận chữ, không lưu âm thanh.</div>}
       </div>
       {!ready && (
@@ -268,7 +296,7 @@ function QuickAdd({ onClose, onManual }: { onClose: () => void; onManual: (text:
       {err && <div className="err-text" role="alert">{err}</div>}
       <div className="flex gap-3">
         <button className="btn btn-glass" onClick={() => onManual(text)} disabled={!text.trim()}>Nhập tay nội dung này</button>
-        <button className="btn flex-1" disabled={!ready || busy || !text.trim()} onClick={() => void analyze()}><Sparkles size={18} strokeWidth={1.75} />{busy ? 'Đang phân tích…' : 'Phân tích'}</button>
+        <button className="btn flex-1" disabled={!ready || busy || imgBusy || (!text.trim() && !img)} onClick={() => void analyze()}><Sparkles size={18} strokeWidth={1.75} />{busy ? 'Đang phân tích…' : 'Phân tích'}</button>
       </div>
       {result?.empty && <div className="t-small c-sec">Không tìm thấy giao dịch trong nội dung này.</div>}
       {result?.extraNote && <div className="t-small c-warning">{result.extraNote}</div>}

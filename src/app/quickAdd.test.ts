@@ -140,4 +140,16 @@ describe('khác', () => {
     const r2 = await requestQuickAdd(settings, state(), 'cafe', bad as never);
     expect(!r2.ok && r2.error.code).toBe('AI_BAD_OUTPUT');
   });
+  it('requestQuickAdd có ảnh: cho phép chữ rỗng, chỉ gửi mediaType + data, không gửi gì khác; không ảnh và không chữ → EMPTY', async () => {
+    const settings = { webAppUrl: 'https://script.google.com/macros/s/F/exec', appSecret: 'x'.repeat(24) };
+    let sent = '';
+    const f = async (_u: unknown, init?: RequestInit) => { sent = String(init?.body); return new Response(JSON.stringify({ ok: true, data: { parsed: { transactions: [], clarifications: [] } } })); };
+    const r = await requestQuickAdd(settings, state(), '', f as never, { mediaType: 'image/jpeg', data: 'QUJD'.repeat(40), previewUrl: 'blob:x' } as never);
+    expect(r.ok).toBe(true);
+    const body = JSON.parse(sent);
+    expect(Object.keys(body.payload.image).sort()).toEqual(['data', 'mediaType']);
+    expect(body.payload.userText).toBe('');
+    const e = await requestQuickAdd(settings, state(), '  ', f as never);
+    expect(!e.ok && e.error.code).toBe('EMPTY');
+  });
 });
