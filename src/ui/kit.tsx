@@ -28,14 +28,18 @@ export function Seg<T extends string>({ value, onChange, options, label }: { val
   );
 }
 
+const sheetStack: object[] = [];
+
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     ref.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const me = {}; sheetStack.push(me);
+    // Chỉ sheet trên cùng nhận phím Esc, để đóng sheet con không kéo theo sheet cha.
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && sheetStack[sheetStack.length - 1] === me) onClose(); };
     window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('keydown', key); prev?.focus?.(); };
+    return () => { window.removeEventListener('keydown', key); sheetStack.splice(sheetStack.indexOf(me), 1); prev?.focus?.(); };
   }, [onClose]);
   return (
     <>

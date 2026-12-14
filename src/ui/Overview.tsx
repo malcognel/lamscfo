@@ -41,7 +41,7 @@ function Arc({ pct }: { pct: number }) {
 interface Notice { key: string; tone: 'ok' | 'warn' | 'red'; text: string; action?: { label: string; run: () => void } }
 
 /** Gom mọi nhắc nhở vào một chỗ (chuông) để trang Tổng quan không bị dài. */
-function useNotices(goto: (t: 'setup' | 'settings' | 'recurring') => void): Notice[] {
+function useNotices(goto: (t: 'wallets' | 'cfo' | 'settings' | 'recurring') => void): Notice[] {
   const { core, settings, syncStatus } = useApp();
   const bills = useBillAlerts();
   const today = store.today();
@@ -297,7 +297,7 @@ function Recent({ onEdit, goLedger }: { onEdit: (t: Transaction) => void; goLedg
   );
 }
 
-export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'setup' | 'settings' | 'recurring') => void; onEdit: (t: Transaction) => void; goLedger: (walletId?: string, search?: boolean) => void; onCompare: () => void }) {
+export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'wallets' | 'cfo' | 'settings' | 'recurring') => void; onEdit: (t: Transaction) => void; goLedger: (walletId?: string, search?: boolean) => void; onCompare: () => void }) {
   const { core } = useApp();
   const sum = useSummary();
   const { privacy, togglePrivacy } = useUi();
@@ -319,11 +319,11 @@ export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'set
           <button className="ibtn" aria-label={`Thông báo${alerting.length ? `, ${alerting.length} mục cần chú ý` : ''}`} onClick={() => setBell(true)}><Bell size={20} strokeWidth={1.75} />{alerting.length > 0 && <span className="badge">{alerting.length}</span>}</button>
         </div>
       </header>
-      {core.data.wallets.length === 0 && <Banner tone="info" title="Bắt đầu: thêm ví và số dư mở đầu" text="Số tiền thật bạn tự nhập trong app, không gõ qua chat." action={<button className="btn btn-sm" onClick={() => goto('setup')}>Thiết lập</button>} />}
+      {core.data.wallets.length === 0 && <Banner tone="info" title="Bắt đầu: thêm ví và số dư mở đầu" text="Số tiền thật bạn tự nhập trong app, không gõ qua chat." action={<button className="btn btn-sm" onClick={() => goto('wallets')}>Thiết lập</button>} />}
       {failed && <Banner tone="red" title="Có giao dịch đồng bộ lỗi" text="Mở chuông để xem chi tiết." action={<button className="btn btn-sm" onClick={() => setBell(true)}>Xem</button>} />}
       <BillBanner open={() => goto('recurring')} />
-      <Wallets onPick={(id) => goLedger(id)} onManage={() => goto('setup')} />
-      <CfoCard goSetup={() => goto('setup')} />
+      <Wallets onPick={(id) => goLedger(id)} onManage={() => goto('wallets')} />
+      <CfoCard goSetup={() => goto('cfo')} />
       <MonthReport onCompare={onCompare} />
       <TopSpending onMore={onCompare} />
       <Recent onEdit={onEdit} goLedger={() => goLedger()} />

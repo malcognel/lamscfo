@@ -76,7 +76,7 @@ export function Categories() {
   const visible = list.filter((c) => !c.hidden);
   const hidden = list.filter((c) => c.hidden);
   const row = (c: CategoryInfo) => (
-    <button key={c.name} className="row" onClick={() => setEdit(c)} aria-label={`Sửa nhóm ${c.name}`}>
+    <button key={c.name} className="row" style={{ minHeight: 56 }} onClick={() => setEdit(c)} aria-label={`Sửa nhóm ${c.name}`}>
       <div className="ico"><CatIcon category={c.name} type={type} /></div>
       <div className="flex-1 min-w-0 text-left">
         <div className="truncate" style={{ fontWeight: 600 }}>{c.name}</div>

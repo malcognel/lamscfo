@@ -1,6 +1,6 @@
 // FAB: nhập tay ≤ 4 chạm + AI Quick-Add (thẻ xem trước, bấm Xác nhận mới ghi). Gatekeeper chỉ cảnh báo, không từ chối ghi sổ.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronDown, Delete, ImagePlus, Mic, MicOff, Search, Sparkles, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react';
+import { CalendarDays, Camera, Check, ChevronDown, ChevronRight, Delete, ImagePlus, Mic, MicOff, Pencil, Search, Sparkles, Trash2, TriangleAlert, Wallet as WalletIcon, WifiOff, X } from 'lucide-react';
 import type { JarId, Transaction, TxType } from '../types/finance';
 import { FUND_NAMES, newId } from '../app/model';
 import { inferJar, pickerCategories } from '../app/categories';
@@ -19,6 +19,7 @@ import { isConfigured } from '../app/api';
 import { runner, store, useApp, useUi } from './ctx';
 import { Money, Seg, Sheet } from './kit';
 import { CatIcon } from './icons';
+import { dateLong } from './period';
 
 const JAR_NAME: Record<JarId, string> = { jar_fixed: 'Cố định', jar_guilt: 'Hưởng thụ' };
 const TYPES: Array<[TxType, string]> = [['EXPENSE', 'Chi'], ['INCOME', 'Thu'], ['TRANSFER', 'Chuyển'], ['ADVANCE', 'Ứng']];
@@ -42,7 +43,7 @@ export function EntrySheet({ editing, onClose }: { editing?: Transaction; onClos
   const [mode, setMode] = useState<'MANUAL' | 'AI'>('MANUAL');
   const [carry, setCarry] = useState('');
   return (
-    <Sheet title={editing ? 'Sửa giao dịch' : 'Ghi giao dịch'} onClose={onClose}>
+    <Sheet title={editing ? 'Sửa giao dịch' : 'Thêm giao dịch'} onClose={onClose}>
       {!editing && <div className="mb-3"><Seg label="Cách nhập" value={mode} onChange={setMode} options={[['MANUAL', 'Nhập tay'], ['AI', 'AI Quick-Add']]} /></div>}
       {mode === 'MANUAL' || editing
         ? <Manual key={carry} editing={editing} initialNote={carry} onClose={onClose} />
@@ -65,6 +66,28 @@ function CategorySheet({ list, type, value, onPick, onClose }: { list: Array<{ n
           <button key={c.name} className="row" onClick={() => onPick(c.name)} aria-pressed={value === c.name}><div className="ico"><CatIcon category={c.name} type={type} /></div><span className="flex-1 text-left">{c.label}</span></button>))}
       </div>
     </Sheet>
+  );
+}
+
+function WalletSheet({ title, wallets, value, onPick, onClose }: { title: string; wallets: Array<{ id: string; name: string; type: string }>; value: string; onPick: (id: string) => void; onClose: () => void }) {
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="hairline">{wallets.map((w) => (
+        <button key={w.id} className="row" style={{ minHeight: 52 }} onClick={() => { onPick(w.id); onClose(); }} aria-pressed={value === w.id}>
+          <div className="ico"><WalletIcon size={20} strokeWidth={1.75} aria-hidden="true" /></div><span className="flex-1 text-left" style={{ fontWeight: 600 }}>{w.name}</span>{value === w.id && <Check size={20} strokeWidth={2} aria-label="Đang chọn" />}
+        </button>))}</div>
+    </Sheet>
+  );
+}
+
+/** Một dòng của biểu mẫu kiểu Money Lover: biểu tượng, nhãn nhỏ, giá trị, mũi tên. */
+function FormRow({ icon, label, value, onClick, placeholder }: { icon: React.ReactNode; label: string; value?: string; onClick: () => void; placeholder?: string }) {
+  return (
+    <button type="button" className="row" style={{ minHeight: 56 }} onClick={onClick} aria-label={`${label}: ${value || placeholder || ''}`}>
+      <div className="ico">{icon}</div>
+      <div className="flex-1 min-w-0 text-left"><div className="t-cap c-muted">{label}</div><div className="truncate" style={{ fontWeight: 600, color: value ? undefined : 'var(--text-muted)' }}>{value || placeholder}</div></div>
+      <ChevronRight size={18} strokeWidth={1.75} className="c-muted" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -101,6 +124,7 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
   const wallet = wallets.find((w) => w.id === walletId);
   const isBiz = wallet?.type === 'BUSINESS';
   const [catSheet, setCatSheet] = useState(false);
+  const [walletSheet, setWalletSheet] = useState<null | 'from' | 'to'>(null);
   const allCats = useMemo(() => (type === 'INCOME' || type === 'EXPENSE' ? pickerCategories(d, type, settings.recentCategories, category) : []), [d, type, settings.recentCategories, category]);
   const cats = allCats.slice(0, 8);
   const freq = useMemo(() => (type === 'INCOME' || type === 'EXPENSE' ? frequentAmounts(d.transactions, category, type, today) : []), [d.transactions, category, type, today]);
@@ -142,40 +166,50 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
   };
 
   useEffect(() => { if (gk) document.getElementById('gk-note')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [gk]);
+  useEffect(() => { if (editing) return undefined; const id = setTimeout(() => document.getElementById('amt')?.focus(), 60); return () => clearTimeout(id); }, [editing]);
   const canSave = amount > 0 && !!walletId && (type !== 'TRANSFER' || !!toWalletId);
+  const catIcon = category ? <CatIcon category={category} type={type} /> : <CatIcon category="" type={type} />;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <Seg label="Loại giao dịch" value={type} onChange={(t) => { setType(t); setCategory(''); setJarOverride(undefined); setErrors([]); }} options={TYPES} />
-      <div className="field">
-        <label htmlFor="amt">Số tiền</label>
-        <input id="amt" className={`input kbd ${parsed && parsed.kind !== 'OK' ? 'err' : ''}`} style={{ height: 64 }} inputMode="decimal" autoFocus autoComplete="off" placeholder="55k, 2tr5, 1.200.000" value={amountText} onChange={(e) => { setAmountText(e.target.value); setErrors([]); }} />
-        <div className="t-cap" style={{ minHeight: 16 }}>
-          {parsed?.kind === 'OK' && <span className="c-sec">= {formatVnd(parsed.amount)}{'needsConfirm' in parsed && parsed.needsConfirm ? ' · kiểm tra: củ = triệu, lít = trăm nghìn' : ''}</span>}
-          {parsed && parsed.kind !== 'OK' && 'reason' in parsed && <span className="err-text">{parsed.reason}</span>}
-        </div>
-        <div className="scroll-x" role="group" aria-label="Phím máy tính" style={{ gap: 8 }}>
-          {['000', '+', '-', '×', '÷', '⌫'].map((k) => <button key={k} type="button" className="chip" aria-label={k === '⌫' ? 'Xóa ký tự cuối' : k === '-' ? 'Trừ' : k === '+' ? 'Cộng' : k === '×' ? 'Nhân' : k === '÷' ? 'Chia' : 'Thêm 000'} onClick={() => appendKey(k)}>{k === '⌫' ? <Delete size={16} strokeWidth={1.75} /> : k}</button>)}
-        </div>
-        {freq.length > 0 && <div className="scroll-x" role="group" aria-label="Số tiền hay dùng" style={{ gap: 8 }}>{freq.map((f) => <button key={f} type="button" className="chip" onClick={() => { setAmountText(String(f)); setErrors([]); }}>{formatVnd(f)}</button>)}</div>}
-      </div>
-      {(type === 'EXPENSE' || type === 'INCOME') && (
-        <div className="field"><span className="lbl">Danh mục</span>
-          <div className="scroll-x" role="group" aria-label="Danh mục">
-            {cats.map((c) => <button key={c.name} className="chip" aria-pressed={category === c.name} onClick={() => { setCategory(c.name); setJarOverride(undefined); }}><CatIcon category={c.name} type={type} size={16} />{c.label}</button>)}
-            {category && !cats.some((c) => c.name === category) && <button className="chip" aria-pressed="true"><CatIcon category={category} type={type} size={16} />{category}</button>}
-            <button className="chip" onClick={() => setCatSheet(true)}><Search size={16} strokeWidth={1.75} />Tất cả nhóm</button>
+      <section className="mlc hairline" style={{ padding: '2px 14px' }} aria-label="Chi tiết giao dịch">
+        <FormRow icon={<WalletIcon size={20} strokeWidth={1.75} />} label={type === 'TRANSFER' ? 'Từ ví' : 'Ví'} value={wallet?.name} placeholder="Chọn ví" onClick={() => setWalletSheet('from')} />
+        {type === 'TRANSFER' && <FormRow icon={<WalletIcon size={20} strokeWidth={1.75} />} label="Đến ví" value={wallets.find((w) => w.id === toWalletId)?.name} placeholder="Chọn ví đích" onClick={() => setWalletSheet('to')} />}
+        <div className="row" style={{ minHeight: 76 }}>
+          <span className="t-small c-sec" style={{ fontWeight: 700, width: 40, flex: 'none', textAlign: 'center' }}>VND</span>
+          <div className="flex-1 min-w-0">
+            <label htmlFor="amt" className="t-cap c-muted">Số tiền</label>
+            <input id="amt" className={`kbd ${parsed && parsed.kind !== 'OK' ? 'err' : ''}`} style={{ width: '100%', border: 0, background: 'transparent', outline: 'none', fontSize: 30, fontWeight: 700, padding: 0, display: 'block' }} inputMode="decimal" autoFocus autoComplete="off" placeholder="0" value={amountText} onChange={(e) => { setAmountText(e.target.value); setErrors([]); }} />
           </div>
-          {catSheet && <CategorySheet list={allCats} type={type} value={category} onPick={(c) => { setCategory(c); setJarOverride(undefined); setCatSheet(false); }} onClose={() => setCatSheet(false)} />}
         </div>
-      )}
-      <div className="field"><span className="lbl">{type === 'TRANSFER' ? 'Từ ví' : 'Ví'}</span>
-        <div className="scroll-x" role="group" aria-label="Ví">{wallets.map((w) => <button key={w.id} className="chip" aria-pressed={walletId === w.id} onClick={() => setWalletId(w.id)}>{w.name}</button>)}</div>
+        {(type === 'EXPENSE' || type === 'INCOME') && <FormRow icon={catIcon} label="Nhóm" value={category} placeholder="Chọn nhóm" onClick={() => setCatSheet(true)} />}
+        <div className="row" style={{ minHeight: 56 }}>
+          <div className="ico"><Pencil size={20} strokeWidth={1.75} aria-hidden="true" /></div>
+          <div className="flex-1 min-w-0"><label htmlFor="nt" className="t-cap c-muted">Ghi chú</label><input id="nt" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Tùy chọn" style={{ width: '100%', border: 0, background: 'transparent', outline: 'none', fontWeight: 600, padding: 0, display: 'block' }} /></div>
+        </div>
+        <label className="row" style={{ minHeight: 56, position: 'relative' }}>
+          <div className="ico"><CalendarDays size={20} strokeWidth={1.75} aria-hidden="true" /></div>
+          <div className="flex-1 min-w-0"><div className="t-cap c-muted">Ngày</div><div style={{ fontWeight: 600 }}>{dateLong(date)}</div></div>
+          <ChevronRight size={18} strokeWidth={1.75} className="c-muted" aria-hidden="true" />
+          <input id="dt" type="date" aria-label="Ngày" max={today} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0 }} />
+        </label>
+      </section>
+      <div className="t-cap" style={{ minHeight: 16, marginTop: -4, padding: '0 6px' }}>
+        {parsed?.kind === 'OK' && <span className="c-sec">= {formatVnd(parsed.amount)}{'needsConfirm' in parsed && parsed.needsConfirm ? ' · kiểm tra: củ = triệu, lít = trăm nghìn' : ''}</span>}
+        {parsed && parsed.kind !== 'OK' && 'reason' in parsed && <span className="err-text">{parsed.reason}</span>}
       </div>
-      {type === 'TRANSFER' && (
-        <div className="field"><span className="lbl">Đến ví</span>
-          <div className="scroll-x" role="group" aria-label="Ví đích">{wallets.filter((w) => w.id !== walletId).map((w) => <button key={w.id} className="chip" aria-pressed={toWalletId === w.id} onClick={() => setToWalletId(w.id)}>{w.name}</button>)}</div>
+      <div className="scroll-x" role="group" aria-label="Phím máy tính" style={{ gap: 8 }}>
+        {['000', '+', '-', '×', '÷', '⌫'].map((k) => <button key={k} type="button" className="chip" aria-label={k === '⌫' ? 'Xóa ký tự cuối' : k === '-' ? 'Trừ' : k === '+' ? 'Cộng' : k === '×' ? 'Nhân' : k === '÷' ? 'Chia' : 'Thêm 000'} onClick={() => appendKey(k)}>{k === '⌫' ? <Delete size={16} strokeWidth={1.75} /> : k}</button>)}
+        {freq.map((f) => <button key={f} type="button" className="chip" aria-label={`Số tiền hay dùng ${formatVnd(f)}`} onClick={() => { setAmountText(String(f)); setErrors([]); }}>{formatVnd(f)}</button>)}
+      </div>
+      {(type === 'EXPENSE' || type === 'INCOME') && cats.length > 0 && (
+        <div className="scroll-x" role="group" aria-label="Danh mục hay dùng">
+          {cats.slice(0, 6).map((c) => <button key={c.name} className="chip" aria-pressed={category === c.name} onClick={() => { setCategory(c.name); setJarOverride(undefined); }}><CatIcon category={c.name} type={type} size={16} />{c.label}</button>)}
+          {category && !cats.slice(0, 6).some((c) => c.name === category) && <button className="chip" aria-pressed="true"><CatIcon category={category} type={type} size={16} />{category}</button>}
         </div>
       )}
+      {catSheet && <CategorySheet list={allCats} type={type} value={category} onPick={(c) => { setCategory(c); setJarOverride(undefined); setCatSheet(false); }} onClose={() => setCatSheet(false)} />}
+      {walletSheet && <WalletSheet title={walletSheet === 'from' ? (type === 'TRANSFER' ? 'Từ ví' : 'Chọn ví') : 'Đến ví'} wallets={walletSheet === 'from' ? wallets : wallets.filter((w) => w.id !== walletId)} value={walletSheet === 'from' ? walletId : toWalletId} onPick={(id) => (walletSheet === 'from' ? setWalletId(id) : setToWalletId(id))} onClose={() => setWalletSheet(null)} />}
       {type === 'EXPENSE' && !isBiz && (
         <div className="field"><span className="lbl">Nơi chịu chi</span>
           <div className="scroll-x" role="group" aria-label="Hũ hoặc quỹ">
@@ -184,10 +218,6 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
           </div>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="field"><label htmlFor="dt">Ngày</label><input id="dt" type="date" className="input" max={today} value={date} onChange={(e) => setDate(e.target.value)} /></div>
-        <div className="field"><label htmlFor="nt">Ghi chú</label><input id="nt" className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Tùy chọn" /></div>
-      </div>
       <button type="button" className="chip self-start" aria-expanded={more} onClick={() => setMore(!more)}><ChevronDown size={16} strokeWidth={1.75} style={{ transform: more ? 'rotate(180deg)' : undefined }} />Thêm chi tiết</button>
       {more && (
         <div className="flex flex-col gap-3">
@@ -200,17 +230,17 @@ function Manual({ editing, initialNote, onClose }: { editing?: Transaction; init
         </div>
       )}
       {errors.length > 0 && <div role="alert" className="err-text">{errors.map((e) => <div key={e}>{e}</div>)}</div>}
-      {gk ? (
-        <>
-          <div id="gk-note"><GatekeeperNote gk={gk} amount={amount} /></div>
+      {gk && <div id="gk-note"><GatekeeperNote gk={gk} amount={amount} /></div>}
+      <div style={{ position: 'sticky', bottom: -8, margin: '0 -4px', padding: '10px 4px 4px', background: 'linear-gradient(to bottom, transparent, var(--glass-solid) 28%)', zIndex: 2 }}>
+        {gk ? (
           <div className="flex gap-3"><button className="btn flex-1" onClick={() => save(true)}>Vẫn ghi</button><button className="btn btn-glass flex-1" onClick={() => setGk(null)}>Sửa</button></div>
-        </>
-      ) : (
-        <div className="flex gap-3">
-          {editing && <button className="btn btn-glass btn-icon" aria-label="Xóa giao dịch" onClick={del}><Trash2 size={20} strokeWidth={1.75} /></button>}
-          <button className="btn flex-1" disabled={!canSave} onClick={() => save()}>Lưu</button>
-        </div>
-      )}
+        ) : (
+          <div className="flex gap-3">
+            {editing && <button className="btn btn-glass btn-icon" aria-label="Xóa giao dịch" onClick={del}><Trash2 size={20} strokeWidth={1.75} /></button>}
+            <button className="btn flex-1" disabled={!canSave} onClick={() => save()}>Lưu</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
