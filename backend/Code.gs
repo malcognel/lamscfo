@@ -830,6 +830,7 @@ function runSmokeTest() {
   function check(name, cond, extra) { out.push((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' :: ' + (extra || ''))); }
   function C(a, p, s) { var r = call_(a, p, s); allText.push(JSON.stringify(r)); return r; }
   var id = 'test_' + Utilities.getUuid().slice(0, 8), now = nowIso_(), today = todayStr_();
+  var seq0 = parseInt(PropertiesService.getScriptProperties().getProperty('SEQ') || '0', 10);   // chỉ kéo về bản ghi mới, vì sheet thật đã có hàng nghìn dòng
   var tx = { id: id, date: today, type: 'EXPENSE', amount: 55000, category: 'Test', walletId: 'w_test', jarId: 'jar_guilt', note: '=1+1', source: 'MANUAL', createdAt: now, updatedAt: now, isDeleted: false };
 
   var r = C('SYNC_ALL', {}, 'sai-secret-sai-secret-sai-secret');
@@ -847,12 +848,12 @@ function runSmokeTest() {
   var note = cell ? ss_().getSheetByName('Transactions').getRange(cell.getRow(), 14) : null;
   check('Ghi chú "=1+1" không thành công thức', !!note && note.getFormula() === '' && typeof note.getValue() === 'string', note && note.getFormula());
   check('Cột ngày là văn bản', !!cell && typeof ss_().getSheetByName('Transactions').getRange(cell.getRow(), 2).getValue() === 'string');
-  r = C('SYNC_ALL', { cursor: 0, pullLimit: 200 });
+  r = C('SYNC_ALL', { cursor: seq0, pullLimit: 200 });
   var back = r.ok ? r.data.pull.Transactions.filter(function (t) { return t.id === id; })[0] : null;
   check('Kéo về: note nguyên văn "=1+1", amount số nguyên', !!back && back.note === '=1+1' && back.amount === 55000, JSON.stringify(back));
   r = C('SYNC_ALL', { push: { Transactions: [Object.assign({}, tx, { id: id + 't', tags: 'cafe,congtac', withWho: 'Bạn A', excludeFromReport: true, updatedAt: now })] } });
   check('Giao dịch có nhãn/Với/không tính báo cáo -> accepted', r.ok && r.data.accepted.length === 1 && r.data.rejected.length === 0, JSON.stringify(r.data && r.data.rejected));
-  r = C('SYNC_ALL', { cursor: 0, pullLimit: 200 });
+  r = C('SYNC_ALL', { cursor: seq0, pullLimit: 200 });
   var tb = r.ok ? r.data.pull.Transactions.filter(function (t) { return t.id === id + 't'; })[0] : null;
   check('Kéo về: tags/withWho nguyên văn, excludeFromReport=true', !!tb && tb.tags === 'cafe,congtac' && tb.withWho === 'Bạn A' && tb.excludeFromReport === true, JSON.stringify(tb));
   r = C('SYNC_ALL', { push: { Transactions: [Object.assign({}, tx, { id: id + 'u', tags: new Array(130).join('x') })] } });
@@ -872,7 +873,7 @@ function runSmokeTest() {
   check('Quy tắc lặp hợp lệ -> accepted', r.ok && r.data.accepted.length === 1 && r.data.rejected.length === 0, JSON.stringify(r.data && r.data.rejected));
   r = C('SYNC_ALL', { push: { Recurring: [Object.assign({}, rule, { id: rid + 'x', freq: 'HOURLY' })] } });
   check('freq sai -> VALIDATION_FAILED', r.ok && r.data.rejected.length === 1 && r.data.rejected[0].code === 'VALIDATION_FAILED', JSON.stringify(r.data && r.data.rejected));
-  r = C('SYNC_ALL', { cursor: 0, pullLimit: 200 });
+  r = C('SYNC_ALL', { cursor: seq0, pullLimit: 200 });
   var rb = r.ok ? (r.data.pull.Recurring || []).filter(function (x) { return x.id === rid; })[0] : null;
   check('Kéo về quy tắc: freq/interval/startDate/remindDays nguyên vẹn', !!rb && rb.freq === 'MONTH' && rb.interval === 1 && rb.startDate === today && rb.remindDays === 3 && rb.active === true, JSON.stringify(rb));
   C('SYNC_ALL', { push: { Recurring: [Object.assign({}, rule, { isDeleted: true, updatedAt: later })] } });
