@@ -1,5 +1,7 @@
 // Quick-Add (K5 C.1, C.5): AI chỉ chép nguyên văn; mọi số, ngày, ví, hũ do TypeScript quyết. Người dùng bấm Xác nhận mới ghi sổ.
 import type { FundId, FundMove, JarId, Transaction, Wallet } from '../types/finance';
+import { REFUND_CATEGORY } from '../types/finance';
+import { inferJar, pickerCategories } from './categories';
 import type { Core } from './mutations';
 import { saveFundMove, saveTransaction } from './mutations';
 import type { ApiResult } from './api';
@@ -40,11 +42,14 @@ export function validateAiOutput(raw: unknown): AiParsed | null {
   for (const r of o.transactions) {
     if (!r || typeof r !== 'object') return null;
     const t = r as Record<string, unknown>;
-    if (!TYPES.includes(t.type as AiType) || !str(t.amountText) || !str(t.category)) return null;
+    const type = (str(t.type) ? t.type.trim().toUpperCase() : '') as AiType;
+    const amountText = str(t.amountText) ? t.amountText : typeof t.amountText === 'number' && Number.isFinite(t.amountText) ? String(t.amountText) : null;
+    const category = str(t.category) ? t.category : t.category === null || t.category === undefined ? '' : null; // AI bỏ trống nhóm: TypeScript bắt chọn trong danh sách
+    if (!TYPES.includes(type) || amountText === null || category === null) return null;
     if (!strOrNull(t.walletName) || !strOrNull(t.toWalletName) || !strOrNull(t.dateText)) return null;
     const scope: AiScope = t.scope === 'BUSINESS' || t.scope === 'UNKNOWN' ? t.scope : 'PERSONAL';
     txs.push({
-      type: t.type as AiType, amountText: t.amountText, category: t.category.slice(0, 60), scope,
+      type, amountText, category: category.slice(0, 60), scope,
       walletName: (t.walletName as string | null | undefined) ?? null, toWalletName: (t.toWalletName as string | null | undefined) ?? null,
       dateText: (t.dateText as string | null | undefined) ?? null,
       jarHint: t.jarHint === 'jar_fixed' || t.jarHint === 'jar_guilt' ? t.jarHint : null,
@@ -101,10 +106,12 @@ export function resolveDateText(dateText: string | null, today: string): DateRes
 
 /* ───────── ngữ cảnh gửi AI: chỉ tên ví/loại và danh mục, không số dư ───────── */
 export function buildQuickAddContext(state: LedgerState): { wallets: Array<{ name: string; type: string }>; categories: string[] } {
-  const cats = new Set<string>([...Object.keys(state.config.categoryJarMap), ...Object.keys(state.config.categoryJarRules), 'Lương', 'Bán hàng', 'Chuyển ví nội bộ', 'Du lịch']);
+  // Danh sách nhóm THẬT đang có trong app (nhóm chi dùng nhiều nhất trước, rồi nhóm thu), để AI chỉ chọn trong đó. Máy chủ cắt ở 60 mục.
+  const exp = pickerCategories(state, 'EXPENSE', []).map((c) => c.name).slice(0, 46);
+  const inc = [...new Set([...pickerCategories(state, 'INCOME', []).map((c) => c.name).slice(0, 13), REFUND_CATEGORY])];
   return {
     wallets: state.wallets.filter((w) => !w.isDeleted && !w.isArchived).map((w) => ({ name: w.name, type: w.type })).slice(0, 20),
-    categories: [...cats].slice(0, 60),
+    categories: [...exp, ...inc].slice(0, 60),
   };
 }
 export const prepareQuickAddText = (text: string): string => scrubPII(text.replace(/[\u0000-\u001f]+/g, ' ').trim()).slice(0, MAX_QA_CHARS);
@@ -122,6 +129,27 @@ export async function requestQuickAdd(settings: Pick<Settings, 'webAppUrl' | 'ap
 
 /* ───────── TypeScript quyết định ───────── */
 const fold = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase().trim();
+/** Ép tên nhóm AI trả về vào nhóm CÓ SẴN (khớp tên bỏ dấu, hoặc chứa nhau nếu chỉ có đúng một nhóm khớp). Không khớp → '' (người dùng chọn trong danh sách). Không bao giờ tạo nhóm mới. */
+export function matchCategory(name: string, type: 'EXPENSE' | 'INCOME', state: Pick<LedgerState, 'transactions' | 'config'>): string {
+  const n = fold(name);
+  if (!n) return '';
+  if (type === 'INCOME' && n === fold(REFUND_CATEGORY)) return REFUND_CATEGORY;
+  const list = pickerCategories(state, type, []).map((c) => c.name);
+  const exact = list.find((c) => fold(c) === n);
+  if (exact) return exact;
+  if (n.length >= 3) {
+    const hit = list.filter((c) => { const f = fold(c); return f.length >= 3 && (f.includes(n) || n.includes(f)); });
+    if (hit.length === 1) return hit[0]!;
+  }
+  return '';
+}
+/** Điều kiện bắt buộc ngoài V1–V12: nhóm thu/chi phải chọn từ danh sách, chuyển ví phải có ví đích. */
+const extraIssues = (t: Transaction): ValidationIssue[] => {
+  const out: ValidationIssue[] = [];
+  if ((t.type === 'EXPENSE' || t.type === 'INCOME') && !t.category) out.push({ code: 'CAT', severity: 'ERROR', message: 'Chọn nhóm có sẵn trong danh sách.' });
+  if (t.type === 'TRANSFER' && !t.toWalletId) out.push({ code: 'TO', severity: 'ERROR', message: 'Chọn ví đích.' });
+  return out;
+};
 function findWallet(wallets: Wallet[], name: string | null): Wallet | undefined {
   if (!name) return undefined;
   const n = fold(name);
@@ -192,8 +220,11 @@ function buildDraft(raw: AiTx, index: number, state: LedgerState, opt: ProcessOp
   const named = findWallet(state.wallets, raw.walletName);
   if (raw.walletName && !named) chips.push(`Không tìm thấy ví "${raw.walletName}", dùng ví mặc định`);
 
+  const isCat = raw.type === 'EXPENSE' || raw.type === 'INCOME';
+  const cat = isCat ? matchCategory(raw.category, raw.type as 'EXPENSE' | 'INCOME', state) : raw.type === 'TRANSFER' ? 'Chuyển ví nội bộ' : raw.type === 'ADVANCE' ? 'Cho mượn' : raw.category;
+  if (isCat && !cat) chips.push(raw.category ? `AI gợi ý "${raw.category}" nhưng app chưa có nhóm này: hãy chọn nhóm` : 'Hãy chọn nhóm');
   const mkTx = (p: Partial<Transaction> & Pick<Transaction, 'type' | 'walletId'>): Transaction => ({
-    id: newId('t'), date, amount, category: raw.category, note: raw.note, source: 'QUICK_ADD', syncStatus: 'PENDING',
+    id: newId('t'), date, amount, category: cat, note: raw.note || (isCat && !cat ? raw.category : ''), source: 'QUICK_ADD', syncStatus: 'PENDING',
     createdAt: now, updatedAt: now, isDeleted: false, ...p,
   });
   const finish = (txs: Transaction[], extra: Partial<Draft> = {}): Draft => {
@@ -201,6 +232,7 @@ function buildDraft(raw: AiTx, index: number, state: LedgerState, opt: ProcessOp
     let issues: ValidationIssue[] = [];
     // kiểm từng giao dịch trên sổ đã cộng giao dịch trước đó trong cặp (không ảnh hưởng V1–V12 hiện có)
     for (const t of txs) issues = issues.concat(validateTransaction(t, ctx));
+    issues = issues.concat(extraIssues(txs[txs.length - 1]!));
     return { ...base, ...extra, kind: 'TX', txs, chips, issues, status: hasErrors(issues) ? 'NEEDS_INPUT' : 'READY' };
   };
 
@@ -218,8 +250,8 @@ function buildDraft(raw: AiTx, index: number, state: LedgerState, opt: ProcessOp
     case 'TRANSFER': {
       const from = named ?? personalDefault;
       const to = findWallet(state.wallets, raw.toWalletName);
-      if (!from || !to) return fail('Chuyển khoản cần đủ ví nguồn và ví đích.', 'NEEDS_INPUT');
-      return finish([mkTx({ type: 'TRANSFER', walletId: from.id, toWalletId: to.id })]);
+      if (!from) return fail('Chưa có ví nguồn.');
+      return finish([mkTx({ type: 'TRANSFER', walletId: from.id, toWalletId: to?.id })]);
     }
     case 'ADVANCE': {
       const w = named ?? personalDefault;
@@ -249,7 +281,7 @@ function buildDraft(raw: AiTx, index: number, state: LedgerState, opt: ProcessOp
       if (ans === 'BUSINESS' || ans === 'PERSONAL') scope = ans;
       if (scope === 'UNKNOWN') {
         return { ...base, issues: [{ code: 'SCOPE', severity: 'ERROR', message: 'Chưa rõ khoản này cho kinh doanh hay cá nhân.' }],
-          question: { text: `Khoản ${raw.category} này cho kinh doanh hay sở thích cá nhân?`, options: [{ label: 'Kinh doanh', answer: 'BUSINESS' }, { label: 'Sở thích cá nhân', answer: 'PERSONAL' }] } };
+          question: { text: `Khoản ${raw.category || 'này'} này cho kinh doanh hay sở thích cá nhân?`, options: [{ label: 'Kinh doanh', answer: 'BUSINESS' }, { label: 'Sở thích cá nhân', answer: 'PERSONAL' }] } };
       }
       if (scope === 'BUSINESS') {
         if (!bizDefault) return fail('Chưa có ví kinh doanh. Thêm ví ở Thiết lập.');
@@ -267,9 +299,10 @@ function buildDraft(raw: AiTx, index: number, state: LedgerState, opt: ProcessOp
         if (trip) chips.push(`Gắn chuyến "${trip.name}"`);
         return finish([mkTx({ type: 'EXPENSE', walletId: w.id, fundId: 'fund_travel', tripId: trip?.id })]);
       }
-      let jarId = resolveJarForCategory(raw.category, amount, cfg);
-      if (!jarId && raw.jarHint) { jarId = raw.jarHint; chips.push('Hũ theo gợi ý AI (danh mục chưa có trong bảng ánh xạ): kiểm tra lại'); }
-      if (!jarId) chips.push('Chưa biết danh mục này thuộc hũ nào: chọn hũ');
+      let jarId = cat ? resolveJarForCategory(cat, amount, cfg) : undefined;
+      if (!jarId && cat) jarId = inferJar(state, cat);
+      if (!jarId && cat && raw.jarHint) { jarId = raw.jarHint; chips.push('Hũ theo gợi ý AI (danh mục chưa có trong bảng ánh xạ): kiểm tra lại'); }
+      if (!jarId && cat) chips.push('Chưa biết nhóm này thuộc hũ nào: chọn hũ');
       const t = mkTx({ type: 'EXPENSE', walletId: w.id, jarId });
       const gk = evaluateGatekeeper(state, { amount, jarId, today });
       return finish([t], gk.triggers.length ? { gatekeeper: gk } : {});
@@ -304,8 +337,21 @@ export function commitDrafts(core: Core, drafts: Draft[], today: string, now: st
 /** Sau khi người dùng chọn hũ / ví / hạng mục ở thẻ xem trước: kiểm lại V1–V12. */
 export function patchDraft(d: Draft, patch: Partial<Transaction>, state: LedgerState, today: string): Draft {
   if (d.kind !== 'TX') return d;
-  const txs = d.txs.map((t, i) => (i === d.txs.length - 1 ? { ...t, ...patch } : t));
+  const txs = d.txs.map((t, i) => {
+    if (i !== d.txs.length - 1) return patch.amount !== undefined ? { ...t, amount: patch.amount } : t; // cặp ghi sổ: đổi số tiền cả hai vế
+    const next = { ...t, ...patch };
+    // đổi nhóm → tính lại hũ theo bảng ánh xạ (trừ khi người dùng vừa chọn hũ, hoặc chi từ quỹ / ví kinh doanh)
+    const biz = state.wallets.find((w) => w.id === next.walletId)?.type === 'BUSINESS';
+    if ((patch.category !== undefined || patch.amount !== undefined) && patch.jarId === undefined && next.type === 'EXPENSE' && !next.fundId && !biz && next.category) {
+      // đổi nhóm → tính lại hũ; đổi số tiền → chỉ tính lại khi nhóm có luật tách theo số tiền (Ăn uống)
+      const byRule = resolveJarForCategory(next.category, next.amount, state.config);
+      next.jarId = byRule ?? (patch.category !== undefined ? inferJar(state, next.category) : next.jarId);
+    }
+    if (patch.category === '' && next.type === 'EXPENSE') next.jarId = undefined;
+    return next;
+  });
   let issues: ValidationIssue[] = [];
   for (const t of txs) issues = issues.concat(validateTransaction(t, { ...state, today }));
+  issues = issues.concat(extraIssues(txs[txs.length - 1]!));
   return { ...d, txs, issues, status: hasErrors(issues) ? 'NEEDS_INPUT' : 'READY' };
 }
