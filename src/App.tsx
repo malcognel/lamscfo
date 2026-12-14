@@ -54,6 +54,18 @@ function useRecurringRun(): void {
   }, [toast]);
 }
 
+/** Nút + mở rộng ("Thêm giao dịch") khi ở đầu trang, thu thành tròn khi cuộn xuống như Money Lover. */
+function useFabExtended(): boolean {
+  const [ext, setExt] = useState(true);
+  useEffect(() => {
+    const on = () => setExt(window.scrollY < 48);
+    on();
+    window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
+  return ext;
+}
+
 function Shell() {
   useTheme(); useSyncTriggers(); useRecurringRun();
   const { syncStatus } = useApp();
@@ -64,8 +76,10 @@ function Shell() {
   const [compare, setCompare] = useState(false);
   const [ledgerWallet, setLedgerWallet] = useState('');
   const [ledgerKey, setLedgerKey] = useState(0);
+  const [ledgerSearch, setLedgerSearch] = useState(false);
+  const fabExt = useFabExtended();
   const go = (t: Tab, s: Sub = 'main') => { setTab(t); setSub(s); setCompare(false); window.scrollTo({ top: 0 }); };
-  const openLedger = (walletId = '') => { setLedgerWallet(walletId); setLedgerKey((k) => k + 1); go('ledger'); };
+  const openLedger = (walletId = '', search = false) => { setLedgerWallet(walletId); setLedgerSearch(search); setLedgerKey((k) => k + 1); go('ledger'); };
   const showFab = (tab === 'overview' || tab === 'ledger') && !compare;
   return (
     <>
@@ -73,7 +87,7 @@ function Shell() {
         {syncStatus === 'OFFLINE' && <div className="t-cap c-sec text-center mb-2" role="status">Offline · dữ liệu lưu trên máy, sẽ đồng bộ khi có mạng</div>}
         {compare && <Compare onBack={() => setCompare(false)} />}
         {!compare && tab === 'overview' && <Overview goto={(t) => go('account', t === 'setup' ? 'setup' : t === 'recurring' ? 'recurring' : 'main')} onEdit={(t) => setSheet({ editing: t })} goLedger={openLedger} onCompare={() => setCompare(true)} />}
-        {!compare && tab === 'ledger' && <Ledger key={ledgerKey} initialWalletId={ledgerWallet} onEdit={(t) => setSheet({ editing: t })} />}
+        {!compare && tab === 'ledger' && <Ledger key={ledgerKey} initialWalletId={ledgerWallet} initialSearch={ledgerSearch} onEdit={(t) => setSheet({ editing: t })} onReport={() => setCompare(true)} />}
         {tab === 'budget' && <Empty icon={<PiggyBank size={24} strokeWidth={1.75} />} title="Ngân sách, Hũ & Quỹ" hint="Hũ, Quỹ và Du lịch của CFO, cùng Ngân sách kiểu Money Lover, ra mắt ở các gói kế tiếp." />}
         {tab === 'cfo' && <Empty icon={<MessagesSquare size={24} strokeWidth={1.75} />} title="Phòng họp CFO AI" hint="Ra mắt ở Bước 6, cùng đồng bộ hai chiều đầy đủ." />}
         {tab === 'account' && (
@@ -94,10 +108,10 @@ function Shell() {
           </div>
         )}
       </main>
-      {showFab && <button className="fab" aria-label="Ghi giao dịch mới" onClick={() => setSheet({})}><Plus size={28} strokeWidth={2} /></button>}
+      {showFab && <button className={`fab${fabExt ? ' ext' : ''}`} aria-label="Ghi giao dịch mới" onClick={() => setSheet({})}><Plus size={28} strokeWidth={2} />{fabExt && <span>Thêm giao dịch</span>}</button>}
       {sheet && <EntrySheet editing={sheet.editing} onClose={() => setSheet(null)} />}
       <nav className="nav glass-3" aria-label="Điều hướng chính">
-        {NAV.map(([t, label, Icon]) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}><Icon size={22} strokeWidth={1.75} />{label}</button>)}
+        {NAV.map(([t, label, Icon]) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => (t === 'ledger' ? openLedger() : go(t))}><Icon size={22} strokeWidth={1.75} />{label}</button>)}
       </nav>
       <PairPrompt />
       <ToastHost />

@@ -13,6 +13,7 @@
   --shadow-sm:0 2px 8px -2px rgba(60,40,30,.18); --shadow-md:0 10px 30px -12px rgba(60,40,30,.28);
   --glow-accent:0 0 24px 4px rgba(181,87,63,.45);
   --track:rgba(31,27,24,.14); --seg-active:#FFFFFF; --scrim:rgba(0,0,0,.30);
+  --card-flat:rgba(255,255,255,.86); --nav-bg:rgba(250,248,245,.96);
 }
 [data-theme="dark"] {
   --bg-base:#1C1719; --bg-blob1:#3F4F47; --bg-blob2:#6E5148; --bg-blob3:#5A4650;
@@ -28,6 +29,7 @@
   --shadow-sm:0 2px 8px -2px rgba(0,0,0,.4); --shadow-md:0 10px 30px -12px rgba(0,0,0,.5);
   --glow-accent:0 0 24px 4px rgba(232,164,140,.40);
   --track:rgba(255,255,255,.16); --seg-active:rgba(255,255,255,.18); --scrim:rgba(0,0,0,.45);
+  --card-flat:rgba(36,30,33,.90); --nav-bg:rgba(34,28,31,.96);
 }
 /* Mặc định SÁNG (Lâm chọn 12/12/2026). data-theme="auto" = theo hệ thống, "dark" = tối */
 @media (prefers-color-scheme: dark) {
@@ -45,6 +47,7 @@
     --shadow-sm:0 2px 8px -2px rgba(0,0,0,.4); --shadow-md:0 10px 30px -12px rgba(0,0,0,.5);
     --glow-accent:0 0 24px 4px rgba(232,164,140,.40);
     --track:rgba(255,255,255,.16); --seg-active:rgba(255,255,255,.18); --scrim:rgba(0,0,0,.45);
+  --card-flat:rgba(36,30,33,.90); --nav-bg:rgba(34,28,31,.96);
   color-scheme:dark; }
 }
 :root {

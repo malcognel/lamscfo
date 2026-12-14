@@ -1,6 +1,6 @@
 // Test khoảng thời gian dùng chung: tuần (thứ Hai đầu tuần), quý, tất cả, tùy chỉnh. Chỉ dùng ngày giả.
 import { describe, expect, it } from 'vitest';
-import { rangeOf, shift, weekStart } from './period';
+import { dateLong, dayTitle, monthYear, rangeOf, shift, weekStart } from './period';
 
 describe('khoảng thời gian', () => {
   it('tuần bắt đầu thứ Hai, kể cả khi ngày là Chủ nhật', () => {
@@ -26,5 +26,17 @@ describe('khoảng thời gian', () => {
     const c = rangeOf('CUSTOM', '2026-12-13', 1, { from: '2026-12-01', to: '2026-12-10' });
     expect(c.from).toBe('2026-12-01'); expect(c.to).toBe('2026-12-11');
     expect(rangeOf('CUSTOM', '2026-12-13', 1, { from: '2026-12-10', to: '2026-12-01' }).to).toBe('2026-12-11');
+  });
+  it('nhãn ngày kiểu Money Lover', () => {
+    expect(dayTitle('2026-12-13', '2026-12-13')).toBe('Hôm nay');
+    expect(dayTitle('2026-12-12', '2026-12-13')).toBe('Hôm qua');
+    expect(dayTitle('2026-12-10', '2026-12-13')).toBe('Thứ Năm');
+    expect(dateLong('2026-12-13')).toBe('Chủ Nhật, 13 tháng 12 2026');
+    expect(monthYear('2026-03-02')).toBe('tháng 3 2026');
+  });
+  it('kỳ Tương lai bắt đầu từ ngày mai', () => {
+    const r = rangeOf('FUTURE', '2026-12-13', 1);
+    expect(r.from).toBe('2026-12-14'); expect(r.label).toBe('Tương lai');
+    expect(shift('FUTURE', '2026-12-13', 1, 1)).toBe('2026-12-13');
   });
 });
