@@ -11,7 +11,7 @@ import { buildCsv } from '../utils/exportCsv';
 import { getWalletBalance } from '../utils/accountingEngine';
 
 const NOW = '2026-04-20T10:00:00+07:00';
-const core = (): Core => ({ data: goldenState(), meta: emptyMeta() });
+const core = (): Core => ({ data: { ...goldenState(), recurring: [] }, meta: emptyMeta() });
 let n = 0;
 const nid = (p: string) => `${p}_${++n}`;
 

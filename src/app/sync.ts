@@ -1,5 +1,5 @@
 // Đồng bộ: phần thuần (dựng lô, áp phản hồi, hợp nhất theo D.4). Phần gọi mạng ở syncRunner.ts.
-import type { Fund, FundMove, JarConfig, Transaction, Trip, Wallet } from '../types/finance';
+import type { Fund, FundMove, JarConfig, RecurringRule, Transaction, Trip, Wallet } from '../types/finance';
 import type { Core } from './mutations';
 import { markFailed, markSynced } from './mutations';
 import type { EntityName } from './model';
@@ -30,6 +30,7 @@ export function lookupRecord(core: Core, entity: EntityName, id: string): WireRe
     case 'Funds': { const r = d.funds.find((x) => x.id === id); return r && clean(r); }
     case 'FundMoves': { const r = d.fundMoves.find((x) => x.id === id); return r && clean(r); }
     case 'Trips': { const r = d.trips.find((x) => x.id === id); return r && clean(r); }
+    case 'Recurring': { const r = d.recurring.find((x) => x.id === id); return r && clean(r); }
     case 'Config':
       return { id: CONFIG_RECORD_ID, value: JSON.stringify(d.config), updatedAt: core.meta.configUpdatedAt, isDeleted: false };
   }
@@ -51,7 +52,7 @@ export function buildBatch(core: Core, max: number = PUSH_MAX): Batch {
   return { push, items };
 }
 
-const OPTIONAL_TEXT = new Set(['toWalletId', 'jarId', 'fundId', 'tripId', 'settlesId', 'recurringRuleId', 'importBatchId', 'goalStartDate', 'endDate']);
+const OPTIONAL_TEXT = new Set(['toWalletId', 'jarId', 'fundId', 'tripId', 'settlesId', 'recurringRuleId', 'importBatchId', 'goalStartDate', 'endDate', 'endMonth']);
 
 /** Bản ghi từ server: null/'' của trường tùy chọn → bỏ; bỏ serverSeq. */
 export function normalizePulled(entity: EntityName, raw: Record<string, unknown>): WireRecord {
@@ -116,11 +117,12 @@ export function mergePulled(core: Core, entity: EntityName, rawRecord: Record<st
     case 'Funds': next = { ...d, funds: upsertLocal(d.funds, rec as unknown as Fund) }; break;
     case 'FundMoves': next = { ...d, fundMoves: upsertLocal(d.fundMoves, rec as unknown as FundMove) }; break;
     case 'Trips': next = { ...d, trips: upsertLocal(d.trips, rec as unknown as Trip) }; break;
+    case 'Recurring': next = { ...d, recurring: upsertLocal(d.recurring, rec as unknown as RecurringRule) }; break;
   }
   return markSynced({ data: next, meta: core.meta }, entity, id);
 }
 
-const ENTITY_KEYS: EntityName[] = ['Config', 'Wallets', 'Jars', 'Funds', 'Trips', 'Transactions', 'FundMoves'];
+const ENTITY_KEYS: EntityName[] = ['Config', 'Wallets', 'Jars', 'Funds', 'Trips', 'Recurring', 'Transactions', 'FundMoves'];
 
 /** Áp phản hồi SYNC_ALL cho lô đã gửi: accepted → SYNCED; rejected → FAILED; conflicts → hợp nhất theo D.4; rồi nhận pull. */
 export function applyResponse(core: Core, sent: BatchItem[], resp: SyncResponse): Core {
@@ -152,6 +154,7 @@ export function markAllPending(core: Core): Core {
   pending.Jars = d.jarConfigs.map((x) => x.id);
   pending.Funds = d.funds.map((x) => x.id);
   pending.Trips = d.trips.map((x) => x.id);
+  pending.Recurring = d.recurring.map((x) => x.id);
   pending.Transactions = d.transactions.map((x) => x.id);
   pending.FundMoves = d.fundMoves.map((x) => x.id);
   pending.Config = [CONFIG_RECORD_ID];

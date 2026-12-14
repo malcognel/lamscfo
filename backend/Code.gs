@@ -30,7 +30,7 @@ var SCHEMA = {
   Funds: ['id','name','openingBalance','goalAmount','goalStartDate','monthlyContribution','locked','updatedAt','isDeleted','serverSeq'],
   FundMoves: ['id','date','fundId','direction','amount','walletId','note','source','importBatchId','updatedAt','isDeleted','serverSeq'],
   Trips: ['id','name','budget','startDate','endDate','status','updatedAt','isDeleted','serverSeq'],
-  Recurring: ['id','type','amount','category','walletId','toWalletId','jarId','note','dayOfMonth','startMonth','endMonth','active','updatedAt','isDeleted','serverSeq'],
+  Recurring: ['id','kind','type','amount','category','walletId','toWalletId','jarId','note','freq','interval','startDate','endDate','dayOfMonth','startMonth','endMonth','active','remindDays','updatedAt','isDeleted','serverSeq'],
   COGS: ['id','name','sellingPrice','materialCost','packagingCost','platformFeePercent','fixedMonthlyCost','updatedAt','isDeleted','serverSeq'],
   Business_Plans: ['id','title','summary','content','isActive','updatedAt','isDeleted','serverSeq'],
   CFO_Memory: ['id','sessionId','bullet','createdAt','updatedAt','isDeleted','serverSeq'],
@@ -40,12 +40,14 @@ var SCHEMA = {
 var ENTITY_ORDER = ['Config','Wallets','Jars','Funds','Trips','Recurring','COGS','Business_Plans','CFO_Memory','Transactions','FundMoves'];
 var BOOL_COLS = {isRecurring:1,includeInNetWorth:1,isArchived:1,isDeleted:1,locked:1,active:1,isActive:1};
 var MONEY_COLS = {amount:1,openingBalance:1,monthlyLimit:1,goalAmount:1,monthlyContribution:1,budget:1,sellingPrice:1,materialCost:1,packagingCost:1,fixedMonthlyCost:1};
-var INT_COLS = {sortOrder:1,dayOfMonth:1,serverSeq:1};
+var INT_COLS = {sortOrder:1,dayOfMonth:1,interval:1,remindDays:1,serverSeq:1};
 var PCT_COLS = {platformFeePercent:1};
 var TX_TYPES = ['INCOME','EXPENSE','TRANSFER','ADVANCE'];
 var WALLET_TYPES = ['CASH','BANK','CREDIT_CARD','SAVINGS','BUSINESS'];
 var JARS = ['jar_fixed','jar_guilt'];
 var FUNDS = ['fund_biz_capital','fund_travel','fund_emergency'];
+var RECUR_KINDS = ['RULE','BILL'];
+var RECUR_FREQS = ['DAY','WEEK','MONTH','YEAR'];
 var RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 var RE_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 var RE_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
@@ -172,10 +174,24 @@ function writeCell_(c, v) {
 // ---------- Trạng thái từng sheet (đọc 1 lần mỗi lượt gọi) ----------
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function newCtx_() { return { states: {}, next: 0, seqLeft: 0 }; }
+/** Thêm vào cuối các cột SCHEMA mà sheet chưa có (chỉ thêm, không đổi/xóa cột cũ; đọc ghi theo TÊN cột nên thứ tự không quan trọng). */
+function ensureColumns_(sheet, name) {
+  var lastCol = sheet.getLastColumn();
+  var headers = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String) : [];
+  var missing = SCHEMA[name].filter(function (c) { return headers.indexOf(c) < 0; });
+  if (!missing.length || lastCol === 0) return;
+  sheet.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+  var rows = sheet.getMaxRows() - 1;
+  if (rows > 0) {
+    var fmt = []; for (var i = 0; i < rows; i++) fmt.push(missing.map(fmtFor_));
+    sheet.getRange(2, lastCol + 1, rows, missing.length).setNumberFormats(fmt);
+  }
+}
 function getState_(ctx, name) {
   if (ctx.states[name]) return ctx.states[name];
   var sheet = ss_().getSheetByName(name);
   if (!sheet) throw new ApiError('SERVER_ERROR', 'Thiếu tab "' + name + '" trong Google Sheet.', false);
+  ensureColumns_(sheet, name);                           // sheet cũ thiếu cột mới (nâng cấp schema) → tự thêm vào cuối
   var lastCol = sheet.getLastColumn();
   var headers = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String) : [];
   var col = {};
@@ -288,10 +304,17 @@ function validateRecord_(ctx, name, rec) {
       ['startDate', 'endDate'].forEach(function (c) { if (nonEmpty_(rec[c]) && !validDate_(rec[c])) rej_('VALIDATION_FAILED', c + ' sai định dạng.'); });
       return;
     case 'Recurring':
+      if (!inList_(rec.kind, RECUR_KINDS)) rej_('VALIDATION_FAILED', 'kind phải là RULE hoặc BILL.');
       if (!inList_(rec.type, TX_TYPES)) rej_('VALIDATION_FAILED', 'type không hợp lệ.');
+      if (rec.kind === 'BILL' && rec.type !== 'EXPENSE') rej_('VALIDATION_FAILED', 'Hóa đơn phải là khoản chi.');
       needMoney_(rec, 'amount', 1); needStr_(rec, 'walletId');
-      if (!Number.isInteger(rec.dayOfMonth) || rec.dayOfMonth < 1 || rec.dayOfMonth > 31) rej_('VALIDATION_FAILED', 'dayOfMonth 1–31.');
-      if (!isStr_(rec.startMonth) || !RE_MONTH.test(rec.startMonth)) rej_('VALIDATION_FAILED', 'startMonth phải dạng YYYY-MM.');
+      if (!inList_(rec.freq, RECUR_FREQS)) rej_('VALIDATION_FAILED', 'freq phải là DAY/WEEK/MONTH/YEAR.');
+      if (!Number.isInteger(rec.interval) || rec.interval < 1 || rec.interval > 365) rej_('VALIDATION_FAILED', 'interval 1–365.');
+      if (!validDate_(rec.startDate)) rej_('VALIDATION_FAILED', 'startDate sai định dạng.');
+      if (nonEmpty_(rec.endDate) && (!validDate_(rec.endDate) || rec.endDate < rec.startDate)) rej_('VALIDATION_FAILED', 'endDate sai hoặc trước startDate.');
+      if (rec.remindDays !== undefined && rec.remindDays !== null && rec.remindDays !== '' && (!Number.isInteger(rec.remindDays) || rec.remindDays < 0 || rec.remindDays > 30)) rej_('VALIDATION_FAILED', 'remindDays 0–30.');
+      if (rec.dayOfMonth !== undefined && rec.dayOfMonth !== null && rec.dayOfMonth !== '' && (!Number.isInteger(rec.dayOfMonth) || rec.dayOfMonth < 1 || rec.dayOfMonth > 31)) rej_('VALIDATION_FAILED', 'dayOfMonth 1–31.');
+      if (nonEmpty_(rec.startMonth) && !RE_MONTH.test(rec.startMonth)) rej_('VALIDATION_FAILED', 'startMonth phải dạng YYYY-MM.');
       if (nonEmpty_(rec.endMonth) && !RE_MONTH.test(rec.endMonth)) rej_('VALIDATION_FAILED', 'endMonth phải dạng YYYY-MM.');
       if (typeof rec.active !== 'boolean') rej_('VALIDATION_FAILED', 'Thiếu active.');
       return;
@@ -459,6 +482,7 @@ function pull_(ctx, cursor, limit) {
     }
     var sheet = ss_().getSheetByName(name);
     if (!sheet) throw new ApiError('SERVER_ERROR', 'Thiếu tab "' + name + '".', false);
+    ensureColumns_(sheet, name);
     var lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
     if (lastRow < 2) return;
     var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
@@ -815,6 +839,16 @@ function runSmokeTest() {
   var later = Utilities.formatDate(new Date(Date.now() + 1000), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
   r = C('ADD_TRANSACTION', { transaction: Object.assign({}, tx, { isDeleted: true, updatedAt: later }) });
   check('Xóa mềm -> UPDATED', r.ok && r.data.result === 'UPDATED', JSON.stringify(r));
+  var rid = 'test_rule_' + Utilities.getUuid().slice(0, 8);
+  var rule = { id: rid, kind: 'BILL', type: 'EXPENSE', amount: 800000, category: 'Test', walletId: 'w_test', note: 'Hóa đơn thử', freq: 'MONTH', interval: 1, startDate: today, dayOfMonth: 5, startMonth: today.slice(0, 7), active: true, remindDays: 3, updatedAt: now, isDeleted: false };
+  r = C('SYNC_ALL', { push: { Recurring: [rule] } });
+  check('Quy tắc lặp hợp lệ -> accepted', r.ok && r.data.accepted.length === 1 && r.data.rejected.length === 0, JSON.stringify(r.data && r.data.rejected));
+  r = C('SYNC_ALL', { push: { Recurring: [Object.assign({}, rule, { id: rid + 'x', freq: 'HOURLY' })] } });
+  check('freq sai -> VALIDATION_FAILED', r.ok && r.data.rejected.length === 1 && r.data.rejected[0].code === 'VALIDATION_FAILED', JSON.stringify(r.data && r.data.rejected));
+  r = C('SYNC_ALL', { cursor: 0, pullLimit: 200 });
+  var rb = r.ok ? (r.data.pull.Recurring || []).filter(function (x) { return x.id === rid; })[0] : null;
+  check('Kéo về quy tắc: freq/interval/startDate/remindDays nguyên vẹn', !!rb && rb.freq === 'MONTH' && rb.interval === 1 && rb.startDate === today && rb.remindDays === 3 && rb.active === true, JSON.stringify(rb));
+  C('SYNC_ALL', { push: { Recurring: [Object.assign({}, rule, { isDeleted: true, updatedAt: later })] } });
   check('Không phản hồi nào chứa CLAUDE_API_KEY', allText.join('').indexOf(key) < 0);
   console.log(out.join('\n'));
   return out;

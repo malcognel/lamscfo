@@ -1,5 +1,5 @@
 // Thay đổi sổ dưới dạng hàm thuần: nhận Core {data, meta}, trả Core mới + vấn đề kiểm tra. Mọi thay đổi tăng updatedAt, đánh dấu PENDING.
-import type { CategoryDef, Config, Fund, FundMove, JarConfig, Transaction, Trip, ValidationIssue, Wallet } from '../types/finance';
+import type { CategoryDef, Config, Fund, FundMove, JarConfig, RecurringRule, Transaction, Trip, ValidationIssue, Wallet } from '../types/finance';
 import { upsertDef, canRename, validateCategoryName, ADJUST_CATEGORY } from './categories';
 import type { CatType } from './categories';
 import { validateFundMove, validateTransaction, validateWallet, hasErrors } from '../utils/validate';
@@ -88,6 +88,13 @@ export function saveTrip(core: Core, t: Trip, now: string): Core {
   const prev = core.data.trips.find((x) => x.id === t.id);
   const rec: Trip = { ...t, updatedAt: bump(prev?.updatedAt, now) };
   return { data: { ...core.data, trips: upsert(core.data.trips, rec) }, meta: withPending(core.meta, 'Trips', rec.id) };
+}
+
+/** Lưu quy tắc lặp (đã kiểm tra ở recurring.ts). updatedAt không lùi; xóa mềm bằng isDeleted. */
+export function saveRecurringRule(core: Core, r: RecurringRule, now: string): Core {
+  const prev = core.data.recurring.find((x) => x.id === r.id);
+  const rec: RecurringRule = { ...r, updatedAt: bump(prev?.updatedAt, now) };
+  return { data: { ...core.data, recurring: upsert(core.data.recurring, rec) }, meta: withPending(core.meta, 'Recurring', rec.id) };
 }
 
 export function saveConfig(core: Core, patch: Partial<Config>, now: string): Core {

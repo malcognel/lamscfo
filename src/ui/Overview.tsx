@@ -13,6 +13,7 @@ import { pendingCount } from '../app/mutations';
 import { WALLET_TYPE_LABEL } from '../app/model';
 import { store, useApp, useSummary, useUi } from './ctx';
 import { Banner, Money } from './kit';
+import { BillBanner } from './Recurring';
 import { CatIcon } from './icons';
 import { PALETTE, dmy, dow, shift } from './period';
 
@@ -200,7 +201,7 @@ function Recent({ onEdit, goLedger }: { onEdit: (t: Transaction) => void; goLedg
   );
 }
 
-export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'setup' | 'settings') => void; onEdit: (t: Transaction) => void; goLedger: (walletId?: string) => void; onCompare: () => void }) {
+export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'setup' | 'settings' | 'recurring') => void; onEdit: (t: Transaction) => void; goLedger: (walletId?: string) => void; onCompare: () => void }) {
   const { core, settings, syncStatus } = useApp();
   const today = store.today();
   const lastTx = live(core.data.transactions).map((t) => t.date).sort().pop();
@@ -213,6 +214,7 @@ export function Overview({ goto, onEdit, goLedger, onCompare }: { goto: (t: 'set
       <Header />
       <SaveStatus goSettings={() => goto('settings')} />
       {core.data.wallets.length === 0 && <Banner tone="info" title="Bắt đầu: thêm ví và số dư mở đầu" text="Số tiền thật bạn tự nhập trong app, không gõ qua chat." action={<button className="btn btn-sm" onClick={() => goto('setup')}>Thiết lập</button>} />}
+      <BillBanner open={() => goto('recurring')} />
       {needsBackupBanner(dowToday, today, settings.lastBackupAt, cloudOk) && <Banner tone="warn" title="Hôm nay Chủ nhật: xuất backup" text="Lưu tệp vào thư mục riêng trong Google Drive cá nhân." action={<button className="btn btn-sm" onClick={() => goto('settings')}>Backup</button>} />}
       {idle && <Banner tone="info" title="2 ngày chưa ghi giao dịch nào" text="Chốt sổ nhanh 1–2 phút để số dư luôn đúng." />}
       {failed > 0 && <Banner tone="red" title={`${failed} giao dịch đồng bộ lỗi`} text="Mở giao dịch có chấm đỏ để sửa rồi lưu lại." />}

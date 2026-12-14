@@ -89,6 +89,37 @@ export interface Trip {
   isDeleted: boolean;
 }
 
+export type RecurFreq = 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
+
+/**
+ * Quy tắc lặp (K1 5.4, mở rộng Gói 2B). kind 'RULE' = giao dịch định kỳ, tự sinh khi đến hạn;
+ * kind 'BILL' = hóa đơn, nhắc đến hạn và chỉ ghi sổ khi chủ sở hữu bấm "Đã trả".
+ * Kỳ lặp: mỗi `interval` ngày/tuần/tháng/năm tính từ `startDate` (mỏ neo). Tháng ngắn lấy ngày cuối tháng.
+ * dayOfMonth, startMonth, endMonth giữ lại cho tương thích sheet Recurring (luôn suy ra từ startDate/endDate).
+ */
+export interface RecurringRule {
+  id: string;
+  kind: 'RULE' | 'BILL';
+  type: TxType;
+  amount: number;
+  category: string;
+  walletId: string;
+  toWalletId?: string;
+  jarId?: JarId;
+  note: string;
+  freq: RecurFreq;
+  interval: number; // 1–365
+  startDate: string; // YYYY-MM-DD, kỳ đầu tiên
+  endDate?: string; // kỳ cuối được phép (gồm cả ngày này)
+  dayOfMonth: number;
+  startMonth: string;
+  endMonth?: string;
+  active: boolean;
+  remindDays: number; // hóa đơn: nhắc trước bao nhiêu ngày (0–30)
+  updatedAt: string;
+  isDeleted: boolean;
+}
+
 export interface COGSItem {
   id: string;
   name: string;
