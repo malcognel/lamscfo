@@ -2,6 +2,7 @@
 import type { FundMove, LedgerState, Transaction, ValidationIssue, Wallet } from '../types/finance';
 import { REFUND_CATEGORY } from '../types/finance';
 import { isValidYmd } from './dateUtils';
+import { MAX_TAG_LEN, MAX_TAGS, MAX_TAGS_STR, MAX_WITH_LEN, parseTags } from './tags';
 import { getFundBalances, indexById, isPersonalWallet, live } from './ledger';
 
 export type ValidationContext = LedgerState & { today: string };
@@ -81,6 +82,8 @@ export function validateTransaction(t: Transaction, ctx: ValidationContext): Val
     out.push(err('V12', 'Chưa bật thẻ tín dụng (P0.10 = KHÔNG)'));
   }
   if (t.note.length > 200) out.push(warn('NOTE', 'Ghi chú dài hơn 200 ký tự'));
+  if (t.tags !== undefined && (t.tags.length > MAX_TAGS_STR || parseTags(t.tags).join(',') !== t.tags)) out.push(err('TAGS', `Nhãn tối đa ${MAX_TAGS} nhãn, mỗi nhãn ${MAX_TAG_LEN} ký tự, chữ thường không dấu cách`));
+  if (t.withWho !== undefined && t.withWho.length > MAX_WITH_LEN) out.push(err('WITH', `Trường "Với" tối đa ${MAX_WITH_LEN} ký tự`));
   return out;
 }
 

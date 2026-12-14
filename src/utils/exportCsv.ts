@@ -7,7 +7,7 @@ const guard = (s: string): string => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
 const cell = (s: string): string => (/[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 const dmy = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
-export const CSV_HEADER = ['Ngày', 'Loại', 'Nhóm', 'Số tiền', 'Đơn vị tiền tệ', 'Ví', 'Ví đích', 'Hũ/Quỹ', 'Ghi chú'];
+export const CSV_HEADER = ['Ngày', 'Loại', 'Nhóm', 'Số tiền', 'Đơn vị tiền tệ', 'Ví', 'Ví đích', 'Hũ/Quỹ', 'Ghi chú', 'Nhãn', 'Với', 'Không tính vào báo cáo'];
 
 /** Số tiền có dấu: chi và ứng trước âm, thu dương; chuyển ví để dương (cột Ví đích nói rõ hướng). */
 export function buildCsv(txs: Transaction[], wallets: Wallet[]): string {
@@ -20,6 +20,7 @@ export function buildCsv(txs: Transaction[], wallets: Wallet[]): string {
     lines.push([
       dmy(t.date), TYPE_LABEL[t.type] ?? t.type, cell(guard(t.category)), String(signed), 'VND', cell(guard(name.get(t.walletId) ?? '')),
       cell(guard(t.toWalletId ? name.get(t.toWalletId) ?? '' : '')), bucket, cell(guard(t.note)),
+      cell(guard((t.tags ?? '').split(',').filter(Boolean).map((g) => `#${g}`).join(' '))), cell(guard(t.withWho ?? '')), t.excludeFromReport ? 'x' : '',
     ].join(','));
   }
   return `﻿${lines.join('\r\n')}\r\n`;
