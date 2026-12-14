@@ -123,3 +123,11 @@ textarea.input:focus { padding: 11px 15px; }
 
 /* Mọi thẻ kính còn lại trong trang chính cũng phẳng: không blur, nhẹ cho máy cũ. Sheet, toast vẫn kính mờ. */
 .shell .card.glass-1, .shell .card-sm.glass-1, .shell .hero.glass-2 { background: var(--card-flat); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--shadow-sm); }
+
+/* Bàn phím số tiền kiểu Money Lover (màn Thêm giao dịch) và thanh dưới dính đáy */
+.dock { position: sticky; bottom: -8px; margin: 0 -4px; padding: 8px 4px 4px; display: flex; flex-direction: column; gap: 8px; background: var(--glass-solid); border-top: 1px solid var(--hairline); z-index: 2; }
+.kp { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 42px; gap: 6px; }
+.kp-k { border: 0; border-radius: 14px; background: var(--track); color: var(--text-primary); font-size: 20px; font-weight: 600; }
+.kp-k:active { transform: scale(.97); }
+.kp-k.op { color: var(--accent-text); }
+.kp-k.done { grid-row: span 2; background: var(--btn-bg); color: var(--btn-fg); font-size: 15px; letter-spacing: .04em; }

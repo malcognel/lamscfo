@@ -30,7 +30,8 @@ export function Seg<T extends string>({ value, onChange, options, label }: { val
 
 const sheetStack: object[] = [];
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `lead`: nút đóng ở bên trái, tiêu đề ở giữa (kiểu màn Thêm giao dịch của Money Lover). */
+export function Sheet({ title, onClose, children, lead }: { title: string; onClose: () => void; children: ReactNode; lead?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -46,10 +47,18 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       <div className="scrim" onClick={onClose} />
       <div className="sheet glass-3" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
         <div className="grab" />
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="t-h2 m-0">{title}</h2>
-          <button className="btn btn-glass btn-icon" aria-label="Đóng" onClick={onClose}><X size={20} strokeWidth={1.75} /></button>
-        </div>
+        {lead ? (
+          <div className="flex items-center mb-3" style={{ gap: 12 }}>
+            <button className="btn btn-glass btn-icon" aria-label="Đóng" onClick={onClose}><X size={20} strokeWidth={1.75} /></button>
+            <h2 className="t-h3 m-0 flex-1 text-center">{title}</h2>
+            <span style={{ width: 48, flex: 'none' }} aria-hidden="true" />
+          </div>
+        ) : (
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="t-h2 m-0">{title}</h2>
+            <button className="btn btn-glass btn-icon" aria-label="Đóng" onClick={onClose}><X size={20} strokeWidth={1.75} /></button>
+          </div>
+        )}
         {children}
       </div>
     </>

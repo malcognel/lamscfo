@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoData } from './demo';
 import type { AiTx } from './quickAdd';
-import { commitDrafts, patchDraft, prepareQuickAddText, processQuickAdd, requestQuickAdd, resolveDateText, validateAiOutput } from './quickAdd';
+import { buildQuickAddContext, commitDrafts, matchCategory, patchDraft, prepareQuickAddText, processQuickAdd, requestQuickAdd, resolveDateText, validateAiOutput } from './quickAdd';
 import { emptyMeta } from './model';
 
 const TODAY = '2026-12-13'; // Chủ nhật
@@ -40,7 +40,7 @@ describe('C.5 bộ câu mẫu', () => {
     expect(run({ type: 'INCOME', amountText: '3tr2', category: 'Bán hàng', scope: 'BUSINESS', dateText: 'hôm qua' }).txs[0]).toMatchObject({ type: 'INCOME', walletId: 'demo_biz', amount: 3_200_000, date: '2026-12-12' });
   });
   it('7 ship 35k bằng tiền mặt (kinh doanh) → cặp TRANSFER + EXPENSE cùng ngày', () => {
-    const d = run({ amountText: '35k', category: 'Ship', scope: 'BUSINESS', walletName: 'Tiền mặt' });
+    const d = run({ amountText: '35k', category: 'Khác', scope: 'BUSINESS', walletName: 'Tiền mặt' });
     expect(d.status).toBe('READY');
     expect(d.txs.map((t) => t.type)).toEqual(['TRANSFER', 'EXPENSE']);
     expect(d.txs[0]).toMatchObject({ walletId: 'demo_cash', toWalletId: 'demo_biz' });
@@ -91,8 +91,8 @@ describe('khác', () => {
     expect(d.status).toBe('READY');
     expect(d.gatekeeper?.triggers).toContain('THRESHOLD');
   });
-  it('danh mục lạ không có hũ → NEEDS_INPUT; chọn hũ thì READY', () => {
-    const d = run({ category: 'Danh mục lạ' });
+  it('nhóm có sẵn nhưng chưa gán hũ → NEEDS_INPUT; chọn hũ thì READY', () => {
+    const d = run({ category: 'Khác' });
     expect(d.status).toBe('NEEDS_INPUT');
     expect(patchDraft(d, { jarId: 'jar_fixed' }, state(), TODAY).status).toBe('READY');
   });
@@ -106,7 +106,7 @@ describe('khác', () => {
   });
   it('commit: ghi đúng số lượng, cặp ghi cả hai, tất cả PENDING', () => {
     const s = state();
-    const r = processQuickAdd({ transactions: [ai({}), ai({ amountText: '35k', scope: 'BUSINESS', walletName: 'Tiền mặt', category: 'Ship' })], clarifications: [] }, s, { today: TODAY, now: NOW });
+    const r = processQuickAdd({ transactions: [ai({}), ai({ amountText: '35k', scope: 'BUSINESS', walletName: 'Tiền mặt', category: 'Khác' })], clarifications: [] }, s, { today: TODAY, now: NOW });
     const c = commitDrafts({ data: s, meta: emptyMeta() }, r.drafts, TODAY, NOW);
     expect(c.written).toBe(2);
     expect(c.core.data.transactions.length).toBe(s.transactions.length + 3);
@@ -151,5 +151,54 @@ describe('khác', () => {
     expect(body.payload.userText).toBe('');
     const e = await requestQuickAdd(settings, state(), '  ', f as never);
     expect(!e.ok && e.error.code).toBe('EMPTY');
+  });
+});
+
+describe('Quick-Add chỉ dùng nhóm có sẵn (không tự tạo nhóm)', () => {
+  it('ngữ cảnh gửi AI là nhóm thật trong app, kể cả nhóm Lâm tự thêm hoặc nhập từ CSV', () => {
+    const s = state();
+    s.config = { ...s.config, categories: [...(s.config.categories ?? []), { name: 'Mua sắm mỹ phẩm', type: 'EXPENSE' }, { name: 'Thu nhập khác', type: 'INCOME' }] };
+    const ctx = buildQuickAddContext(s).categories;
+    expect(ctx).toContain('Mua sắm mỹ phẩm');
+    expect(ctx).toContain('Cafe');
+    expect(ctx).toContain('Hoàn tiền');
+    expect(ctx.length).toBeLessThanOrEqual(60);
+  });
+  it('matchCategory: khớp bỏ dấu/hoa thường, khớp chứa nhau nếu duy nhất, còn lại để trống', () => {
+    const s = state();
+    expect(matchCategory('cafe', 'EXPENSE', s)).toBe('Cafe');
+    expect(matchCategory('DI CHUYEN', 'EXPENSE', s)).toBe('Di chuyển');
+    expect(matchCategory('Hoàn tiền', 'INCOME', s)).toBe('Hoàn tiền');
+    expect(matchCategory('Ship hàng online', 'EXPENSE', s)).toBe('');
+    expect(matchCategory('', 'EXPENSE', s)).toBe('');
+  });
+  it('AI đặt tên nhóm lạ → nhóm để trống, bắt chọn trong danh sách, tên AI vào ghi chú; chọn nhóm thì tính lại hũ', () => {
+    const d = run({ category: 'Ship hàng online', note: '' });
+    expect(d.status).toBe('NEEDS_INPUT');
+    expect(d.txs[0]!.category).toBe('');
+    expect(d.txs[0]!.note).toBe('Ship hàng online');
+    expect(d.issues.some((i) => i.code === 'CAT')).toBe(true);
+    const p = patchDraft(d, { category: 'Cafe' }, state(), TODAY);
+    expect(p.status).toBe('READY');
+    expect(p.txs[0]).toMatchObject({ category: 'Cafe', jarId: 'jar_guilt' });
+  });
+  it('đổi ví khi chưa chọn nhóm vẫn chưa ghi được', () => {
+    const d = run({ category: 'Không có' });
+    expect(patchDraft(d, { walletId: 'demo_cash' }, state(), TODAY).status).toBe('NEEDS_INPUT');
+  });
+  it('AI trả category null hoặc số tiền dạng số: vẫn đọc được thay vì từ chối cả lượt', () => {
+    const out = validateAiOutput({ transactions: [{ type: 'expense', amountText: 55000, category: null, scope: 'PERSONAL', walletName: null, toWalletName: null, dateText: null }], clarifications: [] });
+    expect(out?.transactions[0]).toMatchObject({ type: 'EXPENSE', amountText: '55000', category: '' });
+  });
+  it('chuyển ví thiếu ví đích → NEEDS_INPUT; chọn ví đích thì READY, nhóm hệ thống cố định', () => {
+    const d = run({ type: 'TRANSFER', amountText: '2tr', category: 'Linh tinh', walletName: 'Ngân hàng (mẫu)' });
+    expect(d.status).toBe('NEEDS_INPUT');
+    expect(d.txs[0]!.category).toBe('Chuyển ví nội bộ');
+    expect(patchDraft(d, { toWalletId: 'demo_cash' }, state(), TODAY).status).toBe('READY');
+  });
+  it('không ghi bản nháp thiếu nhóm', () => {
+    const s = state();
+    const r = processQuickAdd({ transactions: [ai({ category: 'Không có' })], clarifications: [] }, s, { today: TODAY, now: NOW });
+    expect(commitDrafts({ data: s, meta: emptyMeta() }, r.drafts, TODAY, NOW).written).toBe(0);
   });
 });
