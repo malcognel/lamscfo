@@ -26,7 +26,7 @@ function parse<T>(raw: string | null): T | null {
 export function migrate(raw: { schemaVersion?: number; data?: AppData } | null): AppData | null {
   if (!raw || !raw.data) return null;
   if ((raw.schemaVersion ?? 0) > SCHEMA_VERSION) throw new Error('Dữ liệu cục bộ mới hơn bản app này. Hãy cập nhật app.');
-  return raw.data;
+  return { ...raw.data, recurring: raw.data.recurring ?? [] };
 }
 
 export class KeyValueStorage implements StorageAdapter {

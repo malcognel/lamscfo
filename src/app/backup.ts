@@ -27,7 +27,8 @@ export async function verifyBackup(text: string): Promise<BackupCheck> {
   }
   if (!d.config || typeof d.config !== 'object') return { ok: false, reason: 'Thiếu config.' };
   if ((await sha256Hex(JSON.stringify(d))) !== f.checksum) return { ok: false, reason: 'Checksum không khớp: tệp bị sửa hoặc hỏng.' };
-  return { ok: true, file: f as BackupFile };
+  if (d.recurring !== undefined && !Array.isArray(d.recurring)) return { ok: false, reason: 'Mảng recurring sai kiểu.' };
+  return { ok: true, file: { ...(f as BackupFile), data: { ...d, recurring: d.recurring ?? [] } } };
 }
 
 export const backupFileName = (today: string): string => `backup_${today.replace(/-/g, '')}.json`;
@@ -44,6 +45,7 @@ export function mergeBackupData(current: AppData, incoming: AppData): AppData {
     wallets: merge(current.wallets, incoming.wallets), funds: merge(current.funds, incoming.funds),
     fundMoves: merge(current.fundMoves, incoming.fundMoves), transactions: merge(current.transactions, incoming.transactions),
     jarConfigs: merge(current.jarConfigs, incoming.jarConfigs), trips: merge(current.trips, incoming.trips),
+    recurring: merge(current.recurring ?? [], incoming.recurring ?? []),
     config: { ...incoming.config, ...current.config },
   };
 }

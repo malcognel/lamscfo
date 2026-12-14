@@ -12,7 +12,7 @@ import { getWalletBalance } from '../utils/accountingEngine';
 
 const NOW = '2026-04-20T10:00:00+07:00';
 const TODAY = '2026-04-20';
-const core = (): Core => ({ data: goldenState(), meta: emptyMeta() });
+const core = (): Core => ({ data: { ...goldenState(), recurring: [] }, meta: emptyMeta() });
 const newTx = (id: string, over: object = {}) => tx({ id, date: '2026-04-18', type: 'EXPENSE', amount: 45_000, walletId: 'BANK', category: 'Cafe', jarId: 'jar_guilt', syncStatus: 'PENDING', ...over });
 
 describe('mutations', () => {
@@ -137,7 +137,7 @@ describe('pin', () => {
 
 describe('backup & storage', () => {
   it('backup khứ hồi + phát hiện sửa tệp + không chứa bí mật', async () => {
-    const data = goldenState();
+    const data = { ...goldenState(), recurring: [] };
     const f = await makeBackup(data, NOW);
     expect(f.schemaVersion).toBe(SCHEMA_VERSION);
     expect(JSON.stringify(f)).not.toMatch(/appSecret|webAppUrl|salt/);
@@ -148,8 +148,8 @@ describe('backup & storage', () => {
     expect((await verifyBackup('{không phải json')).ok).toBe(false);
   });
   it('mergeBackupData: bản mới hơn thắng, không xóa', () => {
-    const a = goldenState();
-    const b = goldenState();
+    const a = { ...goldenState(), recurring: [] };
+    const b = { ...goldenState(), recurring: [] };
     b.transactions = [{ ...b.transactions[0]!, note: 'mới', updatedAt: '2030-01-01T00:00:00+07:00' }, newTx('extra')];
     const m = mergeBackupData(a, b);
     expect(m.transactions.find((t) => t.id === b.transactions[0]!.id)?.note).toBe('mới');

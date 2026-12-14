@@ -50,5 +50,5 @@ export function demoData(today: string, now: string): AppData {
   ];
   const trips: Trip[] = [{ id: 'demo_trip', name: 'Chuyến mẫu', budget: 12_000_000, startDate: addDays(today, 60), status: 'PLANNED', updatedAt: now, isDeleted: false }];
   const jarConfigs = defaultJarConfigs(month, now).map((j) => ({ ...j, monthlyLimit: j.jarId === 'jar_fixed' ? 15_000_000 : 6_000_000 }));
-  return { wallets, funds, fundMoves, transactions, jarConfigs, trips, config: { ...defaultConfig(today), incomeBase: 40_000_000, essentialMonthlyCost: 25_000_000, defaultWalletId: 'demo_bank', defaultBizWalletId: 'demo_biz' } };
+  return { wallets, funds, fundMoves, transactions, jarConfigs, trips, recurring: [], config: { ...defaultConfig(today), incomeBase: 40_000_000, essentialMonthlyCost: 25_000_000, defaultWalletId: 'demo_bank', defaultBizWalletId: 'demo_biz' } };
 }

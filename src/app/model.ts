@@ -1,14 +1,14 @@
 // Mô hình dữ liệu cục bộ của app (Bước 4). Số tiền thật không nằm trong mã nguồn: chủ sở hữu tự nhập trong app.
-import type { Config, Fund, FundId, JarConfig, LedgerState, Wallet } from '../types/finance';
+import type { Config, Fund, FundId, JarConfig, LedgerState, RecurringRule, Wallet } from '../types/finance';
 
 export const SCHEMA_VERSION = 4;
 
-export type EntityName = 'Transactions' | 'Wallets' | 'Jars' | 'Funds' | 'FundMoves' | 'Trips' | 'Config';
-export const ENTITY_ORDER: EntityName[] = ['Config', 'Wallets', 'Jars', 'Funds', 'Trips', 'Transactions', 'FundMoves'];
+export type EntityName = 'Transactions' | 'Wallets' | 'Jars' | 'Funds' | 'FundMoves' | 'Trips' | 'Recurring' | 'Config';
+export const ENTITY_ORDER: EntityName[] = ['Config', 'Wallets', 'Jars', 'Funds', 'Trips', 'Recurring', 'Transactions', 'FundMoves'];
 export const CONFIG_RECORD_ID = 'app_config';
 
-/** Dữ liệu sổ = LedgerState (hàm thuần của accountingEngine nhận trực tiếp). */
-export type AppData = LedgerState;
+/** Dữ liệu sổ = LedgerState (hàm thuần của accountingEngine nhận trực tiếp) + quy tắc lặp (không ảnh hưởng số dư cho tới khi sinh giao dịch). */
+export type AppData = LedgerState & { recurring: RecurringRule[] };
 
 /** Chỉ mục đồng bộ (D.3): nguồn sự thật cho việc "cần đẩy"; syncStatus trên giao dịch chỉ để hiển thị. */
 export interface SyncMeta {
@@ -68,7 +68,7 @@ export function defaultJarConfigs(month: string, now: string): JarConfig[] {
 export function emptyData(today: string, now: string): AppData {
   return {
     wallets: [], funds: defaultFunds(now), fundMoves: [], transactions: [],
-    jarConfigs: defaultJarConfigs(today.slice(0, 7), now), trips: [], config: defaultConfig(today),
+    jarConfigs: defaultJarConfigs(today.slice(0, 7), now), trips: [], recurring: [], config: defaultConfig(today),
   };
 }
 
