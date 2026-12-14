@@ -11,6 +11,7 @@ import type { AccountSub } from './ui/Account';
 import { Ledger } from './ui/Ledger';
 import { EntrySheet } from './ui/EntrySheet';
 import { Compare } from './ui/Compare';
+import { Report } from './ui/Report';
 import { Setup } from './ui/Setup';
 import { Settings } from './ui/Settings';
 import { ImportScreen } from './ui/ImportScreen';
@@ -74,21 +75,22 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('overview');
   const [sub, setSub] = useState<Sub>('main');
   const [sheet, setSheet] = useState<{ editing?: Transaction } | null>(null);
-  const [compare, setCompare] = useState(false);
+  const [over, setOver] = useState<null | 'report' | 'compare'>(null);
   const [ledgerWallet, setLedgerWallet] = useState('');
   const [ledgerKey, setLedgerKey] = useState(0);
   const [ledgerSearch, setLedgerSearch] = useState(false);
   const fabExt = useFabExtended();
-  const go = (t: Tab, s: Sub = 'main') => { setTab(t); setSub(s); setCompare(false); window.scrollTo({ top: 0 }); };
+  const go = (t: Tab, s: Sub = 'main') => { setTab(t); setSub(s); setOver(null); window.scrollTo({ top: 0 }); };
   const openLedger = (walletId = '', search = false) => { setLedgerWallet(walletId); setLedgerSearch(search); setLedgerKey((k) => k + 1); go('ledger'); };
-  const showFab = (tab === 'overview' || tab === 'ledger') && !compare;
+  const showFab = (tab === 'overview' || tab === 'ledger') && !over;
   return (
     <>
       <main className="shell">
         {syncStatus === 'OFFLINE' && <div className="t-cap c-sec text-center mb-2" role="status">Offline · dữ liệu lưu trên máy, sẽ đồng bộ khi có mạng</div>}
-        {compare && <Compare onBack={() => setCompare(false)} />}
-        {!compare && tab === 'overview' && <Overview goto={(t) => go('account', t)} onEdit={(t) => setSheet({ editing: t })} goLedger={openLedger} onCompare={() => setCompare(true)} />}
-        {!compare && tab === 'ledger' && <Ledger key={ledgerKey} initialWalletId={ledgerWallet} initialSearch={ledgerSearch} onEdit={(t) => setSheet({ editing: t })} onReport={() => setCompare(true)} />}
+        {over === 'report' && <Report onBack={() => setOver(null)} onCompare={() => setOver('compare')} />}
+        {over === 'compare' && <Compare onBack={() => setOver('report')} />}
+        {!over && tab === 'overview' && <Overview goto={(t) => go('account', t)} onEdit={(t) => setSheet({ editing: t })} goLedger={openLedger} onReport={() => setOver('report')} />}
+        {!over && tab === 'ledger' && <Ledger key={ledgerKey} initialWalletId={ledgerWallet} initialSearch={ledgerSearch} onEdit={(t) => setSheet({ editing: t })} onReport={() => setOver('report')} />}
         {tab === 'budget' && <Empty icon={<PiggyBank size={24} strokeWidth={1.75} />} title="Ngân sách, Hũ & Quỹ" hint="Hũ, Quỹ và Du lịch của CFO, cùng Ngân sách kiểu Money Lover, ra mắt ở các gói kế tiếp." />}
         {tab === 'cfo' && <Empty icon={<MessagesSquare size={24} strokeWidth={1.75} />} title="Phòng họp CFO AI" hint="Ra mắt ở Bước 6, cùng đồng bộ hai chiều đầy đủ." />}
         {tab === 'account' && (
