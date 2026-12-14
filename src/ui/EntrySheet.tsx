@@ -54,7 +54,7 @@ export function EntrySheet({ editing, onClose }: { editing?: Transaction; onClos
   );
 }
 
-function CategorySheet({ list, type, value, onPick, onClose }: { list: Array<{ name: string; label: string }>; type: TxType; value: string; onPick: (c: string) => void; onClose: () => void }) {
+export function CategorySheet({ list, type, value, onPick, onClose }: { list: Array<{ name: string; label: string }>; type: TxType; value: string; onPick: (c: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
   const shown = list.filter((c) => !needle || c.label.toLowerCase().includes(needle));
