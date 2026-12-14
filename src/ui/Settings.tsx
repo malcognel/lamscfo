@@ -10,6 +10,7 @@ import { createPinRecord, isValidPinFormat, verifyPin } from '../app/pin';
 import { CONFIRM_TEXT } from '../utils/validate';
 import { runner, store, useApp, useUi } from './ctx';
 import { Seg, downloadText } from './kit';
+import { PairPaste, PairShare } from './Pairing';
 
 const STATUS_TEXT = { IDLE: 'Sẵn sàng', OFFLINE: 'Offline', SYNCING: 'Đang đồng bộ…', BACKOFF: 'Chờ thử lại', AUTH_ERROR: 'Sai APP_SECRET', BLOCKED: 'Bị chặn' } as const;
 
@@ -73,6 +74,7 @@ export function Settings({ goImport }: { goImport: () => void }) {
         <div className="field"><label htmlFor="sec">APP_SECRET</label><input id="sec" className="input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} /></div>
         {msg && <div className="err-text" role="alert">{msg}</div>}
         <button className="btn" onClick={saveConn}>Lưu kết nối</button>
+        {!isConfigured(settings) && <PairPaste />}
         <div className="flex items-center gap-3">
           <span className={`chip-status ${syncStatus === 'IDLE' ? 'chip-ok' : syncStatus === 'SYNCING' || syncStatus === 'BACKOFF' ? 'chip-warn' : 'chip-red'}`} style={{ borderRadius: 999 }}>{syncStatus === 'OFFLINE' && <CloudOff size={14} />} {STATUS_TEXT[syncStatus]}</span>
           <span className="t-cap c-muted flex-1">{n} chờ đồng bộ{core.meta.lastSyncAt ? ` · lần cuối ${core.meta.lastSyncAt.slice(11, 16)} ${core.meta.lastSyncAt.slice(8, 10)}/${core.meta.lastSyncAt.slice(5, 7)}` : ''}</span>
@@ -80,6 +82,7 @@ export function Settings({ goImport }: { goImport: () => void }) {
         </div>
         {syncMessage && <div className="t-small c-warning">{syncMessage}</div>}
       </section>
+      <PairShare />
       <section className="card glass-1 flex flex-col gap-3">
         <h2 className="t-h3 m-0">Nhập CSV Money Lover</h2>
         <p className="t-cap c-sec m-0">Xem trước, ánh xạ ví và danh mục, chống nhập trùng, hoàn tác theo lô.</p>
