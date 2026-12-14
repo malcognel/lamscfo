@@ -12,6 +12,7 @@ import { Ledger } from './ui/Ledger';
 import { EntrySheet } from './ui/EntrySheet';
 import { Compare } from './ui/Compare';
 import { Report } from './ui/Report';
+import { Budget } from './ui/Budget';
 import { Setup } from './ui/Setup';
 import { Settings } from './ui/Settings';
 import { ImportScreen } from './ui/ImportScreen';
@@ -91,7 +92,7 @@ function Shell() {
         {over === 'compare' && <Compare onBack={() => setOver('report')} />}
         {!over && tab === 'overview' && <Overview goto={(t) => go('account', t)} onEdit={(t) => setSheet({ editing: t })} goLedger={openLedger} onReport={() => setOver('report')} />}
         {!over && tab === 'ledger' && <Ledger key={ledgerKey} initialWalletId={ledgerWallet} initialSearch={ledgerSearch} onEdit={(t) => setSheet({ editing: t })} onReport={() => setOver('report')} />}
-        {tab === 'budget' && <Empty icon={<PiggyBank size={24} strokeWidth={1.75} />} title="Ngân sách, Hũ & Quỹ" hint="Hũ, Quỹ và Du lịch của CFO, cùng Ngân sách kiểu Money Lover, ra mắt ở các gói kế tiếp." />}
+        {!over && tab === 'budget' && <Budget />}
         {tab === 'cfo' && <Empty icon={<MessagesSquare size={24} strokeWidth={1.75} />} title="Phòng họp CFO AI" hint="Ra mắt ở Bước 6, cùng đồng bộ hai chiều đầy đủ." />}
         {tab === 'account' && (
           <div className="flex flex-col gap-3">

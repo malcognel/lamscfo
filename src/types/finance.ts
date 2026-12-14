@@ -176,6 +176,8 @@ export interface Config {
   essentialMonthlyCost?: number;
   hasCreditCard: boolean; // P0.10
   categories?: CategoryDef[];
+  /** Ngân sách tháng theo nhóm chi (tên nhóm → hạn mức VNĐ, > 0). Lặp mỗi kỳ. Đồng bộ qua bản ghi Config, không cần cột mới ở Sheet. */
+  categoryBudgets?: Record<string, number>;
 }
 
 /** Toàn bộ dữ liệu sổ mà accountingEngine nhận vào (hàm thuần). */
