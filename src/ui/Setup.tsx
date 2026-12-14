@@ -6,11 +6,11 @@ import { WALLET_TYPE_LABEL, newId, FUND_NAMES } from '../app/model';
 import { saveConfig, saveFund, saveJarConfig, saveWallet } from '../app/mutations';
 import { parseVndAmount, formatVnd } from '../utils/moneyParser';
 import { CONFIRM_TEXT } from '../utils/validate';
-import { getFundBalance } from '../utils/accountingEngine';
+import { getFundBalance, getWalletBalance } from '../utils/accountingEngine';
 import { demoData } from '../app/demo';
 import { markAllPending } from '../app/sync';
 import { runner, store, useApp, useUi } from './ctx';
-import { Money } from './kit';
+import { Money, Sheet } from './kit';
 
 /** '' → 0 (khi cho phép); số hợp lệ → số nguyên; còn lại → null (lỗi). */
 export function readMoney(text: string, o: { allowNegative?: boolean } = {}): number | null {
@@ -67,21 +67,32 @@ function WalletsCard() {
     store.commit(c); runner.requestSoon();
   };
   const archive = (w: Wallet) => { const r = saveWallet(store.getState().core, { ...w, isArchived: !w.isArchived }, store.nowIso()); if (r.ok) { store.commit(r.core); runner.requestSoon(); } };
+  const editing = wallets.find((w) => w.id === editId);
+  const idx = editing ? wallets.findIndex((w) => w.id === editing.id) : -1;
   return (
-    <section className="card glass-1 flex flex-col gap-3">
-      <div className="flex items-center justify-between"><h2 className="t-h3 m-0">Ví tiền</h2><button className="btn btn-glass btn-sm" onClick={() => begin()}><Plus size={16} /> Thêm ví</button></div>
-      <p className="t-cap c-sec m-0">Số dư mở đầu là số dư thực của ví tại ngày mốc (mục Cấu hình). Không nhập số tài khoản hay số thẻ.</p>
-      <div className="hairline">{wallets.map((w, i) => (
-        <div key={w.id} className="flex items-center gap-2 py-3"><div className="flex flex-col"><button className="btn btn-glass btn-icon" style={{ minHeight: 28, height: 28, width: 32 }} aria-label={`Đưa ${w.name} lên`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} strokeWidth={2} /></button><button className="btn btn-glass btn-icon" style={{ minHeight: 28, height: 28, width: 32 }} aria-label={`Đưa ${w.name} xuống`} disabled={i === wallets.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} strokeWidth={2} /></button></div><div className="flex-1 min-w-0"><div style={{ fontWeight: 600 }}>{w.name}{w.isArchived ? ' (đã ẩn)' : ''}</div><div className="t-cap c-muted">{WALLET_TYPE_LABEL[w.type]} · mở đầu <Money amount={w.openingBalance} /></div></div>
-          <button className="btn btn-glass btn-sm" onClick={() => begin(w)}>Sửa</button><button className="btn btn-glass btn-sm" onClick={() => archive(w)}>{w.isArchived ? 'Hiện' : 'Ẩn'}</button></div>))}</div>
+    <section className="flex flex-col gap-3">
+      <button className="btn self-start" onClick={() => begin()}><Plus size={16} /> Thêm ví</button>
+      <div className="mlc hairline" aria-label="Danh sách ví">{wallets.map((w) => (
+        <button key={w.id} className="row" style={{ minHeight: 64, opacity: w.isArchived ? 0.55 : 1 }} onClick={() => begin(w)} aria-label={`Sửa ví ${w.name}`}>
+          <div className="flex-1 min-w-0 text-left"><div className="truncate" style={{ fontWeight: 600 }}>{w.name}{w.isArchived ? ' (đã ẩn)' : ''}</div><div className="t-cap c-muted">{WALLET_TYPE_LABEL[w.type]}{w.type === 'BUSINESS' ? ' · không tính vào tổng' : ''} · mở đầu <Money amount={w.openingBalance} /></div></div>
+          <Money amount={getWalletBalance(core.data, w.id)} className="t-money-md" />
+        </button>))}</div>
+      <p className="t-cap c-sec m-0 px-2">Số dư mở đầu là số dư thực của ví tại ngày mốc (mục Cấu hình). Không nhập số tài khoản hay số thẻ.</p>
       {editId && (
-        <div className="flex flex-col gap-3 fade-in" style={{ borderTop: '1px solid var(--hairline)', paddingTop: 12 }}>
-          <div className="field"><label htmlFor="wn">Tên ví</label><input id="wn" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></div>
-          <div className="field"><span className="lbl">Loại</span><div className="scroll-x">{(Object.keys(WALLET_TYPE_LABEL) as WalletType[]).filter((t) => t !== 'CREDIT_CARD' || core.data.config.hasCreditCard).map((t) => <button key={t} className="chip" aria-pressed={type === t} onClick={() => setType(t)}>{WALLET_TYPE_LABEL[t]}</button>)}</div></div>
-          <MoneyField id="wo" label="Số dư mở đầu" value={open} onChange={setOpen} allowNegative={type === 'CREDIT_CARD'} />
-          {err && <div className="err-text" role="alert">{err}</div>}
-          <div className="flex gap-3"><button className="btn btn-glass" onClick={() => setEditId(null)}>Hủy</button><button className="btn flex-1" onClick={save}>Lưu ví</button></div>
-        </div>)}
+        <Sheet title={editing ? `Sửa ví · ${editing.name}` : 'Thêm ví'} onClose={() => setEditId(null)}>
+          <div className="flex flex-col gap-3">
+            <div className="field"><label htmlFor="wn">Tên ví</label><input id="wn" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></div>
+            <div className="field"><span className="lbl">Loại</span><div className="scroll-x">{(Object.keys(WALLET_TYPE_LABEL) as WalletType[]).filter((t) => t !== 'CREDIT_CARD' || core.data.config.hasCreditCard).map((t) => <button key={t} className="chip" aria-pressed={type === t} onClick={() => setType(t)}>{WALLET_TYPE_LABEL[t]}</button>)}</div></div>
+            <MoneyField id="wo" label="Số dư mở đầu" value={open} onChange={setOpen} allowNegative={type === 'CREDIT_CARD'} />
+            {err && <div className="err-text" role="alert">{err}</div>}
+            <button className="btn w-full" onClick={save}>Lưu ví</button>
+            {editing && <div className="flex gap-2">
+              <button className="btn btn-glass flex-1" disabled={idx <= 0} onClick={() => { move(idx, -1); setEditId(null); }}><ArrowUp size={16} strokeWidth={2} />Lên</button>
+              <button className="btn btn-glass flex-1" disabled={idx >= wallets.length - 1} onClick={() => { move(idx, 1); setEditId(null); }}><ArrowDown size={16} strokeWidth={2} />Xuống</button>
+              <button className="btn btn-glass flex-1" onClick={() => { archive(editing); setEditId(null); }}>{editing.isArchived ? 'Hiện lại' : 'Ẩn ví'}</button>
+            </div>}
+          </div>
+        </Sheet>)}
     </section>
   );
 }
@@ -204,11 +215,12 @@ function DataCard() {
   );
 }
 
-export function Setup() {
+export function Setup({ part = 'all' }: { part?: 'all' | 'wallets' | 'cfo' }) {
   return (
     <div className="flex flex-col gap-3 fade-in">
-      <h1 className="t-h2 m-0">Thiết lập</h1>
-      <WalletsCard /><ConfigCard /><FundsCard /><JarsCard /><DataCard />
+      <h1 className="t-h2 m-0">{part === 'wallets' ? 'Ví của tôi' : part === 'cfo' ? 'Hũ, quỹ & mục tiêu' : 'Thiết lập'}</h1>
+      {part !== 'cfo' && <WalletsCard />}
+      {part !== 'wallets' && <><ConfigCard /><FundsCard /><JarsCard /><DataCard /></>}
     </div>
   );
 }

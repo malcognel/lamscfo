@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Briefcase, CalendarClock, LayoutGrid, MessagesSquare, PiggyBank, Plus, Settings as Cog, Tags, UserRound } from 'lucide-react';
+import { ArrowLeft, BookOpen, LayoutGrid, MessagesSquare, PiggyBank, Plus, UserRound } from 'lucide-react';
 import { pendingCount, softDeleteMany } from './app/mutations';
 import { runner, store, UiProvider, useApp, useTheme, useUi } from './ui/ctx';
 import { Empty, ToastHost } from './ui/kit';
 import { PinGate } from './ui/PinGate';
 import type { Transaction } from './types/finance';
 import { Overview } from './ui/Overview';
+import { Account } from './ui/Account';
+import type { AccountSub } from './ui/Account';
 import { Ledger } from './ui/Ledger';
 import { EntrySheet } from './ui/EntrySheet';
 import { Compare } from './ui/Compare';
@@ -13,11 +15,11 @@ import { Setup } from './ui/Setup';
 import { Settings } from './ui/Settings';
 import { ImportScreen } from './ui/ImportScreen';
 import { Categories } from './ui/Categories';
-import { Recurring, runRecurring, useBillAlerts } from './ui/Recurring';
+import { Recurring, runRecurring } from './ui/Recurring';
 import { PairPrompt } from './ui/Pairing';
 
 type Tab = 'overview' | 'ledger' | 'budget' | 'cfo' | 'account';
-type Sub = 'main' | 'setup' | 'import' | 'categories' | 'recurring';
+type Sub = AccountSub;
 const NAV: Array<[Tab, string, typeof BookOpen]> = [['overview', 'Tổng quan', LayoutGrid], ['ledger', 'Sổ', BookOpen], ['budget', 'Ngân sách', PiggyBank], ['cfo', 'CFO', MessagesSquare], ['account', 'Tài khoản', UserRound]];
 
 const SYNC_POLL_MS = 60_000;
@@ -69,7 +71,6 @@ function useFabExtended(): boolean {
 function Shell() {
   useTheme(); useSyncTriggers(); useRecurringRun();
   const { syncStatus } = useApp();
-  const bills = useBillAlerts();
   const [tab, setTab] = useState<Tab>('overview');
   const [sub, setSub] = useState<Sub>('main');
   const [sheet, setSheet] = useState<{ editing?: Transaction } | null>(null);
@@ -86,24 +87,20 @@ function Shell() {
       <main className="shell">
         {syncStatus === 'OFFLINE' && <div className="t-cap c-sec text-center mb-2" role="status">Offline · dữ liệu lưu trên máy, sẽ đồng bộ khi có mạng</div>}
         {compare && <Compare onBack={() => setCompare(false)} />}
-        {!compare && tab === 'overview' && <Overview goto={(t) => go('account', t === 'setup' ? 'setup' : t === 'recurring' ? 'recurring' : 'main')} onEdit={(t) => setSheet({ editing: t })} goLedger={openLedger} onCompare={() => setCompare(true)} />}
+        {!compare && tab === 'overview' && <Overview goto={(t) => go('account', t)} onEdit={(t) => setSheet({ editing: t })} goLedger={openLedger} onCompare={() => setCompare(true)} />}
         {!compare && tab === 'ledger' && <Ledger key={ledgerKey} initialWalletId={ledgerWallet} initialSearch={ledgerSearch} onEdit={(t) => setSheet({ editing: t })} onReport={() => setCompare(true)} />}
         {tab === 'budget' && <Empty icon={<PiggyBank size={24} strokeWidth={1.75} />} title="Ngân sách, Hũ & Quỹ" hint="Hũ, Quỹ và Du lịch của CFO, cùng Ngân sách kiểu Money Lover, ra mắt ở các gói kế tiếp." />}
         {tab === 'cfo' && <Empty icon={<MessagesSquare size={24} strokeWidth={1.75} />} title="Phòng họp CFO AI" hint="Ra mắt ở Bước 6, cùng đồng bộ hai chiều đầy đủ." />}
         {tab === 'account' && (
           <div className="flex flex-col gap-3">
             {sub !== 'main' && sub !== 'import' && <button className="btn btn-glass btn-sm self-start" onClick={() => setSub('main')}><ArrowLeft size={16} />Tài khoản</button>}
-            {sub === 'main' && <>
-              <h1 className="t-h2 m-0 px-2">Tài khoản</h1>
-              <button className="btn btn-glass" onClick={() => setSub('setup')}><Cog size={18} strokeWidth={1.75} />Thiết lập ví, quỹ, hạn mức</button>
-              <button className="btn btn-glass" onClick={() => setSub('categories')}><Tags size={18} strokeWidth={1.75} />Quản lý nhóm</button>
-              <button className="btn btn-glass" onClick={() => setSub('recurring')}><CalendarClock size={18} strokeWidth={1.75} />Định kỳ & Hóa đơn{bills.overdue + bills.due + bills.soon > 0 ? ` · ${bills.overdue + bills.due + bills.soon} cần chú ý` : ''}</button>
-              <section className="card glass-1 flex items-center gap-3"><div className="ico"><Briefcase size={20} strokeWidth={1.75} /></div><div><div className="t-h3">Kinh doanh gọn</div><div className="t-small c-sec">COGS, điểm hòa vốn và Business Plan ra mắt ở các gói kế tiếp.</div></div></section>
-              <Settings goImport={() => setSub('import')} />
-            </>}
+            {sub === 'main' && <Account go={setSub} />}
+            {sub === 'wallets' && <Setup part="wallets" />}
+            {sub === 'cfo' && <Setup part="cfo" />}
             {sub === 'setup' && <Setup />}
             {sub === 'categories' && <Categories />}
             {sub === 'recurring' && <Recurring />}
+            {sub === 'settings' && <><h1 className="t-h2 m-0">Cài đặt</h1><Settings goImport={() => setSub('import')} /></>}
             {sub === 'import' && <ImportScreen onBack={() => setSub('main')} />}
           </div>
         )}

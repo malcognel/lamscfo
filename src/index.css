@@ -120,3 +120,6 @@ textarea.input:focus { padding: 11px 15px; }
 .cal button[aria-pressed=true] { background: var(--btn-bg); color: var(--btn-fg); }
 .cal small { font-size: 10px; font-weight: 600; color: var(--text-muted); }
 .cal button[aria-pressed=true] small { color: var(--btn-fg); opacity: .8; }
+
+/* Mọi thẻ kính còn lại trong trang chính cũng phẳng: không blur, nhẹ cho máy cũ. Sheet, toast vẫn kính mờ. */
+.shell .card.glass-1, .shell .card-sm.glass-1, .shell .hero.glass-2 { background: var(--card-flat); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--shadow-sm); }
